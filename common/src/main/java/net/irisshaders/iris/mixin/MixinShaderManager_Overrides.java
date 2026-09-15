@@ -106,7 +106,7 @@ public abstract class MixinShaderManager_Overrides {
 
 	private GlProgram override(IrisRenderingPipeline pipeline, RenderPipeline shaderProgram) {
 		ShaderKey shaderKey;
-		if (ImmediateState.drawingDeferredWynncraftVfx
+		if (ImmediateState.drawingWynncraftVfx
 			&& pipeline.shouldUseWynncraftFallbackVfxTranslucency()
 			&& ImmediateState.isWynncraftVfxCandidatePipeline(shaderProgram)) {
 			shaderKey = ShaderKey.WYNNCRAFT_VFX_TRANSLUCENT;

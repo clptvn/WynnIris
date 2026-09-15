@@ -417,13 +417,15 @@ public class VanillaCoreTransformer {
 				""");
 
 		CommonTransformer.transform(t, tree, root, parameters, true);
+		CommonTransformer.replaceMidBlock(t, tree, root, parameters);
 		root.rename("alphaTestRef", "iris_currentAlphaTest");
 		root.replaceReferenceExpressions(t, "modelViewMatrix", "iris_transforms.ModelViewMat");
 		root.replaceReferenceExpressions(t, "gl_ModelViewMatrix", "iris_transforms.ModelViewMat");
 		root.rename("modelViewMatrixInverse", "iris_ModelViewMatInverse");
 		root.rename("gl_ModelViewMatrixInverse", "iris_ModelViewMatInverse");
-		root.replaceReferenceExpressions(t, "projectionMatrix", "iris_ProjMat");
-		root.replaceReferenceExpressions(t, "gl_ProjectionMatrix", "iris_ProjMat");
+		CommonTransformer.injectForwardZProjection(t, tree);
+		root.replaceReferenceExpressions(t, "projectionMatrix", "iris_undoRevZ(iris_ProjMat)");
+		root.replaceReferenceExpressions(t, "gl_ProjectionMatrix", "iris_undoRevZ(iris_ProjMat)");
 		root.rename("projectionMatrixInverse", "iris_ProjMatInverse");
 		root.rename("gl_ProjectionMatrixInverse", "iris_ProjMatInverse");
 		root.replaceReferenceExpressions(t, "textureMatrix", "iris_transforms.TextureMat");

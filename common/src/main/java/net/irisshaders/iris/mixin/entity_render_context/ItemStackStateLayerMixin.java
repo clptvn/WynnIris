@@ -110,7 +110,7 @@ public class ItemStackStateLayerMixin {
 				try {
 					org.joml.Matrix4f mat = poseStack.last().pose();
 					dx = mat.m30(); dy = mat.m31(); dz = mat.m32();
-					var cam = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();
+					var cam = net.minecraft.client.Minecraft.getInstance().gameRenderer.mainCamera();
 					var camPos = cam.position();
 					wx = camPos.x() + dx; wy = camPos.y() + dy; wz = camPos.z() + dz;
 				} catch (Exception ignored) {}

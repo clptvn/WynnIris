@@ -64,7 +64,7 @@ public class AmbienceDependencySelectionScreen extends Screen {
 		this.addRenderableWidget(candidateList);
 
 		int bottomCenter = this.width / 2 - 50;
-		this.addRenderableWidget(IrisButton.iris$builder(CommonComponents.GUI_CANCEL, button -> this.minecraft.setScreen(parent), buttonTransition)
+		this.addRenderableWidget(IrisButton.iris$builder(CommonComponents.GUI_CANCEL, button -> this.minecraft.gui.setScreen(parent), buttonTransition)
 			.bounds(bottomCenter - 156, this.height - 27, 100, 20)
 			.build());
 		this.addRenderableWidget(IrisButton.iris$builder(Component.translatable("options.iris.wynncraftAmbienceDependencyUseLocal"), button -> finish(AmbienceDependencyResolver.localDependency(localName)), buttonTransition)
@@ -88,7 +88,7 @@ public class AmbienceDependencySelectionScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (event.isEscape()) {
-			this.minecraft.setScreen(parent);
+			this.minecraft.gui.setScreen(parent);
 			return true;
 		}
 		return super.keyPressed(event);

@@ -1,15 +1,9 @@
 package net.irisshaders.iris.vertices;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.MeshData;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderType;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -28,24 +22,20 @@ public class ImmediateState {
 	// ====================================================================================
 	// WYNNCRAFT TRANSLUCENT ENTITY DEFERRAL (per-mesh, signal-gated)
 	// ====================================================================================
-	// Defers only display entity meshes that contain the Wynncraft translucency signal
-	// (vertex color G=254, B=0) past beginTranslucents(), so they render with the sky
-	// already composited. Non-signal meshes flush immediately as normal.
+	// Wynncraft translucency-signal VFX: item quads whose tint carries the signal
+	// (vertex color G=254, B=0) are batched under an isolated render type so the
+	// Photon fallback path can shade them separately. (26.2: translucent item quads
+	// already render after beginTranslucents, so the old mesh deferral is gone.)
 
 	// When true, translucent entity draw calls are checked for the signal.
 	public static boolean captureItemEntityBatches;
 	// Photon disables its entities_translucent pass for this MC version. Only that fallback
 	// mode uses the item-tint bridge below.
 	public static boolean capturePhotonTranslucentVfxPipelines;
-	// The BufferSource being tracked (to avoid affecting other buffer sources).
-	public static Object captureSource;
-	// Builders whose current batch contains the Wynncraft translucency signal. Reset per flush.
-	public static final Set<BufferBuilder> buildersWithWynnSignal = Collections.newSetFromMap(new IdentityHashMap<>());
-	// BufferBuilder currently being flushed by BufferSource.endBatch.
-	public static BufferBuilder flushingBuilder;
-	// True only while replaying deferred Wynncraft VFX batches. Shader override code
-	// can use this to select a dedicated forward fallback shader for specific packs.
-	public static boolean drawingDeferredWynncraftVfx;
+	// True only while a Wynncraft VFX batch (OuterWrappedRenderType "iris:wynncraft_vfx") is being
+	// drawn; set by WynncraftVfxRenderStateShard. Shader override code uses this to select a
+	// dedicated forward fallback shader for specific packs.
+	public static boolean drawingWynncraftVfx;
 	// Set only around ItemRenderer.renderItem when its tint array contains the Wynncraft
 	// translucency signal. This covers item display VFX paths where the final builder
 	// hook does not observe the color bytes before Photon fallback routing is needed.
@@ -92,40 +82,11 @@ public class ImmediateState {
 		return pipeline == RenderPipelines.ITEM_TRANSLUCENT;
 	}
 
-	// Queue of deferred mesh draws (signal-containing batches held until beginTranslucents).
-	public record DeferredDraw(RenderType renderType, MeshData meshData) {}
-	public static final List<DeferredDraw> deferredDraws = new ArrayList<>();
-
-	// Flush all deferred draws (called at beginTranslucents).
-	public static void flushDeferredDraws() {
-		boolean previous = drawingDeferredWynncraftVfx;
-		drawingDeferredWynncraftVfx = true;
-		try {
-			for (DeferredDraw draw : deferredDraws) {
-				draw.renderType.draw(draw.meshData);
-			}
-		} finally {
-			drawingDeferredWynncraftVfx = previous;
-			deferredDraws.clear();
-		}
-	}
-
-	// Close and discard any leftover deferred draws (cleanup/error path).
-	public static void clearDeferredDraws() {
-		for (DeferredDraw draw : deferredDraws) {
-			draw.meshData.close();
-		}
-		deferredDraws.clear();
-	}
-
 	// Reset all capture state.
 	public static void resetCapture() {
 		captureItemEntityBatches = false;
 		capturePhotonTranslucentVfxPipelines = false;
-		captureSource = null;
-		buildersWithWynnSignal.clear();
-		flushingBuilder = null;
-		drawingDeferredWynncraftVfx = false;
+		drawingWynncraftVfx = false;
 		forcedWynncraftItemLayerPipeline = null;
 		forcedWynncraftItemLayerSignal = false;
 		forcedWynncraftItemLayerSignalDepth = 0;

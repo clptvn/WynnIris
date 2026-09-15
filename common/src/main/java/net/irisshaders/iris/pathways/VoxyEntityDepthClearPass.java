@@ -1,6 +1,7 @@
 package net.irisshaders.iris.pathways;
 
 import com.google.common.collect.ImmutableSet;
+import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderPass;
@@ -22,6 +23,7 @@ import org.joml.Matrix4fc;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -76,7 +78,7 @@ public class VoxyEntityDepthClearPass {
 	private static final CustomPass NO_BLEND_PASS = new CustomPass() {
 		@Override
 		public void setupState() {
-			GlStateManager._disableBlend();
+			GlStateManager._disableBlend(0);
 		}
 	};
 
@@ -328,13 +330,13 @@ public class VoxyEntityDepthClearPass {
 		int opaqueId = vxDepthOpaqueIdSupplier.getAsInt();
 		if (transId == 0 || opaqueId == 0) return; // voxy pipeline not ready this frame
 
-		GpuBuffer indices = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS).getBuffer(6);
-		VertexFormat.IndexType type = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS).type();
+		GpuBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(6);
+		var type = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).type();
 
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
 			() -> "Iris: Voxy entity/LOD-water occlusion clear",
-			Minecraft.getInstance().getMainRenderTarget().getColorTextureView(),
-			OptionalInt.empty())) {
+			Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(),
+			Optional.empty())) {
 			pass.setPipeline(COMPOSITE_PIPELINE);
 			pass.iris$setCustomPass(NO_BLEND_PASS);
 
@@ -342,8 +344,8 @@ public class VoxyEntityDepthClearPass {
 			framebuffer.bind();
 
 			pass.setIndexBuffer(indices, type);
-			pass.setVertexBuffer(0, FullScreenQuadRenderer.INSTANCE.getQuad());
-			pass.drawIndexed(0, 0, 6, 1);
+			pass.setVertexBuffer(0, FullScreenQuadRenderer.INSTANCE.getQuad().slice());
+			pass.drawIndexed(6, 1, 0, 0, 0);
 		}
 		Program.unbind();
 	}

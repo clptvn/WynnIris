@@ -1,25 +1,31 @@
 package net.irisshaders.iris.compat.sodium.config;
 
+import com.mojang.blaze3d.opengl.GlDevice;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.caffeinemc.mods.sodium.api.config.ConfigEntryPoint;
 import net.caffeinemc.mods.sodium.api.config.ConfigState;
 import net.caffeinemc.mods.sodium.api.config.StorageEventHandler;
+import net.caffeinemc.mods.sodium.api.config.option.OptionFlag;
 import net.caffeinemc.mods.sodium.api.config.option.OptionImpact;
 import net.caffeinemc.mods.sodium.api.config.option.Range;
-import net.caffeinemc.mods.sodium.api.config.structure.ColorThemeBuilder;
-import net.caffeinemc.mods.sodium.api.config.structure.ConfigBuilder;
-import net.caffeinemc.mods.sodium.api.config.structure.OptionBuilder;
-import net.caffeinemc.mods.sodium.api.config.structure.PageBuilder;
+import net.caffeinemc.mods.sodium.api.config.structure.*;
 import net.caffeinemc.mods.sodium.client.config.builder.ColorThemeBuilderImpl;
 import net.caffeinemc.mods.sodium.client.gui.ColorTheme;
+import net.caffeinemc.mods.sodium.client.gui.VideoSettingsScreen;
 import net.caffeinemc.mods.sodium.client.gui.options.control.ControlValueFormatterImpls;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.features.FeatureFlags;
 import net.irisshaders.iris.gui.option.IrisVideoSettings;
 import net.irisshaders.iris.gui.screen.AmbiencePackScreen;
 import net.irisshaders.iris.gui.screen.ShaderPackScreen;
+import net.irisshaders.iris.mixin.GpuDeviceAccessor;
+import net.irisshaders.iris.mixin.IrisMixinPlugin;
 import net.irisshaders.iris.pathways.colorspace.ColorSpace;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.PreferredGraphicsApi;
 import net.minecraft.client.TextureFilteringMethod;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -41,9 +47,22 @@ public class IrisConfig implements ConfigEntryPoint {
 
 	@Override
 	public void registerConfigLate(ConfigBuilder builder) {
+		boolean vk = IrisMixinPlugin.usingVulkan;
+
+		var modOptions = builder.registerOwnModOptions().setName(Iris.MODNAME).setNonTintedIcon(WYNNIRIS_CONFIG_ICON).setColorTheme(builder.createColorTheme().setBaseThemeRGB(0xFFf556e2))
+			.setVersion(Iris.getVersionSimple())
+			.addPage(builder.createExternalPage().setName(Component.translatable("options.iris.shaderPackSelection.title")).setScreenConsumer(i -> Minecraft.getInstance().gui.setScreen(vk ? new ShaderPackScreenPlaceholder(i) : new ShaderPackScreen(i))));
+
+		if (vk) {
+			// Shaders (and everything WynnIris adds on top of them) need the OpenGL backend.
+			return;
+		}
+
+		modOptions.addPage(builder.createExternalPage().setName(Component.translatable("options.iris.wynncraftAmbiencePackSelection.title")).setScreenConsumer(i -> Minecraft.getInstance().gui.setScreen(new AmbiencePackScreen(i))));
+
 		var settingsPage = builder.createOptionPage().setName(Component.literal("Settings"))
 			.addOptionGroup(builder.createOptionGroup().addOption(builder.createExternalButtonOption(Identifier.fromNamespaceAndPath("iris", "settings")).setTooltip(Component.literal("Packs")).setName(Component.translatable("options.iris.shaderPackList"))
-				.setScreenConsumer(i -> Minecraft.getInstance().setScreen(new ShaderPackScreen(i)))));
+				.setScreenConsumer(i -> Minecraft.getInstance().gui.setScreen(new ShaderPackScreen(i)))));
 
 		// General group: core Iris settings
 		var generalGroup = builder.createOptionGroup()
@@ -264,11 +283,7 @@ public class IrisConfig implements ConfigEntryPoint {
 			settingsPage.addOptionGroup(debugGroup);
 		}
 
-		builder.registerOwnModOptions().setName(Iris.MODNAME).setNonTintedIcon(WYNNIRIS_CONFIG_ICON).setColorTheme(builder.createColorTheme().setBaseThemeRGB(0xFFf556e2))
-			.setVersion(Iris.getVersionSimple())
-			.addPage(builder.createExternalPage().setName(Component.translatable("options.iris.shaderPackSelection.title")).setScreenConsumer(i -> Minecraft.getInstance().setScreen(new ShaderPackScreen(i))))
-			.addPage(builder.createExternalPage().setName(Component.translatable("options.iris.wynncraftAmbiencePackSelection.title")).setScreenConsumer(i -> Minecraft.getInstance().setScreen(new AmbiencePackScreen(i))))
-			.addPage(settingsPage)
+		modOptions.addPage(settingsPage)
 			.registerOptionOverlay(Identifier.parse("sodium:quality.filtering_mode"), builder.createEnumOption(Identifier.parse("sodium:quality.filtering_mode"), TextureFilteringMethod.class)
 				.setTooltip(i -> {
 					if (i == TextureFilteringMethod.RGSS) {
@@ -295,6 +310,24 @@ public class IrisConfig implements ConfigEntryPoint {
 				.setEnabledProvider(i -> {
 					return Iris.getCurrentPack().isEmpty();
 				}, ConfigState.UPDATE_ON_REBUILD)
+			).registerOptionOverlay(Identifier.parse("sodium:general.graphics_api"), builder.createEnumOption(Identifier.fromNamespaceAndPath("sodium", "general.graphics_api"), PreferredGraphicsApi.class)
+				.setBinding((value) -> {
+					if (((GpuDeviceAccessor) RenderSystem.getDevice()).getBackend() instanceof GlDevice && value == PreferredGraphicsApi.VULKAN) {
+						Screen s = Minecraft.getInstance().gui.screen();
+
+						Minecraft.getInstance().gui.setScreen(new ConfirmScreen(i -> {
+							if (i) {
+								Minecraft.getInstance().options.preferredGraphicsBackend().set(value);
+								Minecraft.getInstance().gui.setScreen(s);
+							} else {
+								s.onClose();
+								Minecraft.getInstance().gui.setScreen(VideoSettingsScreen.createScreen(Minecraft.getInstance().gui.screen()));
+							}
+						}, Component.literal(Iris.MODNAME), Component.literal("Setting the backend to Vulkan will remove your ability to use shaders.\nWould you like to proceed?")));
+					} else {
+						Minecraft.getInstance().options.preferredGraphicsBackend().set(value);
+					}
+				}, () -> Minecraft.getInstance().options.preferredGraphicsBackend().get())
 			);
 	}
 }

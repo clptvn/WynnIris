@@ -49,7 +49,7 @@ public class AmbienceProfileRenameScreen extends Screen {
 		this.setInitialFocus(nameBox);
 
 		int bottomCenter = this.width / 2 - 50;
-		this.addRenderableWidget(IrisButton.iris$builder(CommonComponents.GUI_CANCEL, button -> this.minecraft.setScreen(parent), buttonTransition)
+		this.addRenderableWidget(IrisButton.iris$builder(CommonComponents.GUI_CANCEL, button -> this.minecraft.gui.setScreen(parent), buttonTransition)
 			.bounds(bottomCenter - 52, this.height - 31, 100, 20)
 			.build());
 		this.saveButton = this.addRenderableWidget(IrisButton.iris$builder(Component.translatable("options.iris.apply"), button -> rename(), buttonTransition)
@@ -77,7 +77,7 @@ public class AmbienceProfileRenameScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (event.isEscape()) {
-			this.minecraft.setScreen(parent);
+			this.minecraft.gui.setScreen(parent);
 			return true;
 		}
 		return super.keyPressed(event);
@@ -87,7 +87,7 @@ public class AmbienceProfileRenameScreen extends Screen {
 		try {
 			String id = manager.renameProfile(packId, profileId, nameBox.getValue()).id;
 			parent.onPresetChanged(id, Component.translatable("options.iris.wynncraftAmbienceProfileRenamed", id).withStyle(ChatFormatting.YELLOW));
-			this.minecraft.setScreen(parent);
+			this.minecraft.gui.setScreen(parent);
 		} catch (IOException e) {
 			Iris.logger.warn("Failed to rename ambience preset", e);
 			status = Component.literal(e.getMessage() == null ? "Rename failed" : e.getMessage()).withStyle(ChatFormatting.RED);

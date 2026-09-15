@@ -1,12 +1,12 @@
 package net.irisshaders.iris.targets;
 
 import com.google.common.collect.ImmutableSet;
+import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.TextureFormat;
 import net.irisshaders.iris.ambience.AmbienceRenderTargetPool;
 import net.irisshaders.iris.gl.IrisRenderSystem;
 import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
@@ -84,7 +84,7 @@ public class RenderTargets {
 
 		this.depthSourceFb = createFramebufferWritingToMain(new int[]{0});
 
-		TextureFormat mojangDepthFormat = IrisPlatformHelpers.getInstance().mojangDepthFormat(depthFormat);
+		GpuFormat mojangDepthFormat = depthFormat.toMojang();
 
 		if (ambiencePool == null) {
 			this.noTranslucents = RenderSystem.getDevice().createTexture("Depth / Opaque", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, mojangDepthFormat, width, height, 1, 1);
@@ -289,7 +289,7 @@ public class RenderTargets {
 		}
 
 		if (depthFormatChanged || sizeChanged) {
-			TextureFormat mojangDepthFormat = IrisPlatformHelpers.getInstance().mojangDepthFormat(newDepthFormat);
+			GpuFormat mojangDepthFormat = newDepthFormat.toMojang();
 			AmbienceRenderTargetPool.ResourceRef previousDepthCopiesRef = null;
 
 			if (ambiencePool == null) {

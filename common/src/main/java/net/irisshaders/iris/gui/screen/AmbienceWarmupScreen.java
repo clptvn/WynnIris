@@ -116,7 +116,7 @@ public class AmbienceWarmupScreen extends Screen {
 		if (AmbienceRuntime.getWarmupProgress().running()) {
 			return;
 		}
-		this.minecraft.setScreen(parent);
+		this.minecraft.gui.setScreen(parent);
 	}
 
 	private void closeOrCancel() {
@@ -124,7 +124,7 @@ public class AmbienceWarmupScreen extends Screen {
 		if (progress.running()) {
 			AmbienceRuntime.cancelWarmup();
 		}
-		this.minecraft.setScreen(parent);
+		this.minecraft.gui.setScreen(parent);
 	}
 
 	private void updateButton() {
@@ -144,7 +144,7 @@ public class AmbienceWarmupScreen extends Screen {
 		}
 
 		autoClosed = true;
-		this.minecraft.setScreen(parent);
+		this.minecraft.gui.setScreen(parent);
 	}
 
 	private Component statusText(AmbienceRuntime.WarmupProgress progress) {

@@ -94,7 +94,7 @@ public class AmbiencePresetCreateScreen extends Screen {
 		this.addRenderableWidget(this.shaderPackList);
 
 		int bottomCenter = this.width / 2 - 50;
-		this.addRenderableWidget(IrisButton.iris$builder(CommonComponents.GUI_CANCEL, button -> this.minecraft.setScreen(parent), buttonTransition)
+		this.addRenderableWidget(IrisButton.iris$builder(CommonComponents.GUI_CANCEL, button -> this.minecraft.gui.setScreen(parent), buttonTransition)
 			.bounds(bottomCenter - 52, this.height - 31, 100, 20)
 			.build());
 		this.createButton = this.addRenderableWidget(IrisButton.iris$builder(Component.translatable(isChangingShader() ? "options.iris.apply" : "options.iris.create"), button -> createPreset(), buttonTransition)
@@ -126,7 +126,7 @@ public class AmbiencePresetCreateScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (event.isEscape()) {
-			this.minecraft.setScreen(parent);
+			this.minecraft.gui.setScreen(parent);
 			return true;
 		}
 		return super.keyPressed(event);
@@ -174,7 +174,7 @@ public class AmbiencePresetCreateScreen extends Screen {
 				} else if (result.dependency != null) {
 					finishWithDependency(presetId, shaderPack, result.dependency);
 				} else if (result.candidates != null && !result.candidates.isEmpty()) {
-					this.minecraft.setScreen(new AmbienceDependencySelectionScreen(this, shaderPack, result.candidates, dependency -> finishWithDependency(presetId, shaderPack, dependency)));
+					this.minecraft.gui.setScreen(new AmbienceDependencySelectionScreen(this, shaderPack, result.candidates, dependency -> finishWithDependency(presetId, shaderPack, dependency)));
 				} else {
 					finishWithDependency(presetId, shaderPack, AmbienceDependencyResolver.localDependency(shaderPack));
 				}
@@ -194,7 +194,7 @@ public class AmbiencePresetCreateScreen extends Screen {
 			} else {
 				parent.onPresetCreated(profile.id);
 			}
-			this.minecraft.setScreen(parent);
+			this.minecraft.gui.setScreen(parent);
 		} catch (IOException e) {
 			Iris.logger.warn("Failed to create ambience preset", e);
 			status = Component.literal(e.getMessage() == null ? "Save failed" : e.getMessage()).withStyle(ChatFormatting.RED);

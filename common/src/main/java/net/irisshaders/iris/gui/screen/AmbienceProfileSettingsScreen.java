@@ -139,7 +139,7 @@ public class AmbienceProfileSettingsScreen extends Screen implements ShaderPackO
 			Iris.clearShaderPackOptionQueue();
 		}
 		closeLoadedShaderPack();
-		this.minecraft.setScreen(parent);
+		this.minecraft.gui.setScreen(parent);
 	}
 
 	@Override

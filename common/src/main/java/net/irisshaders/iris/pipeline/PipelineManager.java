@@ -46,8 +46,8 @@ public class PipelineManager {
 						"World rendering reload required after pipeline creation: dimension={} reasons={}",
 						currentDimension, WorldRenderingSettings.INSTANCE.getReloadReasonSummary());
 				}
-				if (Minecraft.getInstance().levelRenderer != null) {
-					Minecraft.getInstance().levelRenderer.allChanged();
+				if (Minecraft.getInstance().levelExtractor != null) {
+					Minecraft.getInstance().levelExtractor.allChanged();
 				}
 
 				WorldRenderingSettings.INSTANCE.clearReloadRequired();

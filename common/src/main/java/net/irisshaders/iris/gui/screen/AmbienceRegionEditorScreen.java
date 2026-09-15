@@ -240,7 +240,7 @@ public class AmbienceRegionEditorScreen extends Screen {
 
 	private void openAddPreset() {
 		AmbienceProfileSelectionScreen profileScreen = new AmbienceProfileSelectionScreen(parent, packId);
-		this.minecraft.setScreen(new AmbiencePresetCreateScreen(profileScreen, packId));
+		this.minecraft.gui.setScreen(new AmbiencePresetCreateScreen(profileScreen, packId));
 	}
 
 	@Override
@@ -307,8 +307,8 @@ public class AmbienceRegionEditorScreen extends Screen {
 	@Override
 	public void onClose() {
 		if (!undoStack.isEmpty() && minecraft != null) {
-			minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirmed -> {
-				minecraft.setScreen(this);
+			minecraft.gui.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirmed -> {
+				minecraft.gui.setScreen(this);
 				if (confirmed) {
 					saveAndClose();
 				} else {
@@ -983,7 +983,7 @@ public class AmbienceRegionEditorScreen extends Screen {
 			undoStack.clear();
 			redoStack.clear();
 			if (minecraft != null) {
-				minecraft.setScreen(parent);
+				minecraft.gui.setScreen(parent);
 			}
 		} catch (IOException e) {
 			Iris.logger.warn("Failed to save ambience regions", e);
@@ -996,7 +996,7 @@ public class AmbienceRegionEditorScreen extends Screen {
 		redoStack.clear();
 		clearActiveDrawing();
 		if (minecraft != null) {
-			minecraft.setScreen(parent);
+			minecraft.gui.setScreen(parent);
 		}
 	}
 

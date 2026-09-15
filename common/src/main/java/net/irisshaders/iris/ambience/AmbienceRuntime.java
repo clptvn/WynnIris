@@ -244,14 +244,14 @@ public final class AmbienceRuntime {
 	}
 
 	private static boolean maybeStartAutoWarmScreen(Minecraft minecraft) {
-		if (!IrisVideoSettings.wynncraftAmbienceAutoWarmCache || !IrisVideoSettings.wynncraftAmbienceEnabled || minecraft.screen != null) {
+		if (!IrisVideoSettings.wynncraftAmbienceAutoWarmCache || !IrisVideoSettings.wynncraftAmbienceEnabled || minecraft.gui.screen() != null) {
 			return false;
 		}
 		WarmupStartResult result = startWarmSelectedPackProfiles("auto", true);
 		if (!result.started()) {
 			return false;
 		}
-		minecraft.setScreen(new AmbienceWarmupScreen(null, true));
+		minecraft.gui.setScreen(new AmbienceWarmupScreen(null, true));
 		return true;
 	}
 

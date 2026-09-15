@@ -7,9 +7,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.irisshaders.iris.layer.OuterWrappedRenderType;
 import net.irisshaders.iris.layer.WynncraftVfxRenderStateShard;
 import net.irisshaders.iris.vertices.ImmediateState;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.OutlineBufferSource;
-import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
@@ -20,19 +17,17 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Isolates Wynncraft VFX (translucency-signal tinted item quads) into their own render type so
- * the Photon fallback translucency path can treat them separately.
+ * Routes Wynncraft VFX (translucency-signal tinted item quads) to an isolated render type so the
+ * Photon fallback translucency path can shade them separately.
  * <p>
- * 26.1: item quads are drawn by {@code ItemFeatureRenderer.renderItem(ItemSubmit)}. The render
- * type is carried per quad ({@code BakedQuad.MaterialInfo.itemRenderType()}) instead of per call,
- * and non-foil quads fetch their buffer straight from the {@code BufferSource} while foil quads go
- * through {@code getFoilBuffer}; both lookups are wrapped below.
+ * 26.2: item quads are built by {@code ItemFeatureRenderer.prepareSubmit(Submit, boolean)}; the
+ * render type is per quad ({@code BakedQuad.MaterialInfo.itemRenderType()}) and every quad fetches
+ * its builder through {@code getVertexBuilder(RenderType)}, which is wrapped below.
  */
 @Mixin(ItemFeatureRenderer.class)
 public class MixinItemFeatureRenderer_VfxTranslucency {
-	@Inject(method = "renderItem", at = @At("HEAD"))
-	private void iris$beginWynncraftVfxTintLayer(MultiBufferSource.BufferSource bufferSource, OutlineBufferSource outlineBufferSource,
-												 SubmitNodeStorage.ItemSubmit submit, CallbackInfo ci) {
+	@Inject(method = "prepareSubmit", at = @At("HEAD"))
+	private void iris$beginWynncraftVfxTintLayer(ItemFeatureRenderer.Submit submit, boolean foil, CallbackInfo ci) {
 		if (!ImmediateState.captureItemEntityBatches
 			|| !ImmediateState.capturePhotonTranslucentVfxPipelines
 			|| !iris$hasTranslucencyTint(submit.tintLayers())) {
@@ -45,40 +40,27 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 		}
 	}
 
-	@Inject(method = "renderItem", at = @At("RETURN"))
-	private void iris$endWynncraftVfxTintLayer(MultiBufferSource.BufferSource bufferSource, OutlineBufferSource outlineBufferSource,
-											   SubmitNodeStorage.ItemSubmit submit, CallbackInfo ci) {
+	@Inject(method = "prepareSubmit", at = @At("RETURN"))
+	private void iris$endWynncraftVfxTintLayer(ItemFeatureRenderer.Submit submit, boolean foil, CallbackInfo ci) {
 		if (ImmediateState.shouldForceCurrentItemLayerWynnSignal(iris$findVfxCandidatePipeline(submit))) {
 			ImmediateState.endForcedWynncraftItemLayerSignal();
 		}
 	}
 
-	@WrapOperation(method = "renderItem",
+	@WrapOperation(method = {"prepareMainSubmit", "prepareOutlineSubmit"},
 		at = @At(value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;getBuffer(Lnet/minecraft/client/renderer/rendertype/RenderType;)Lcom/mojang/blaze3d/vertex/VertexConsumer;"))
-	private VertexConsumer iris$useIsolatedWynncraftVfxBuffer(MultiBufferSource.BufferSource bufferSource, RenderType renderType,
+			target = "Lnet/minecraft/client/renderer/feature/ItemFeatureRenderer;getVertexBuilder(Lnet/minecraft/client/renderer/rendertype/RenderType;)Lcom/mojang/blaze3d/vertex/VertexConsumer;"))
+	private VertexConsumer iris$useIsolatedWynncraftVfxBuffer(ItemFeatureRenderer instance, RenderType renderType,
 															 Operation<VertexConsumer> original) {
-		return original.call(bufferSource, iris$wrapVfxRenderType(renderType));
-	}
-
-	@WrapOperation(method = "getFoilBuffer",
-		at = @At(value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/MultiBufferSource;getBuffer(Lnet/minecraft/client/renderer/rendertype/RenderType;)Lcom/mojang/blaze3d/vertex/VertexConsumer;"))
-	private static VertexConsumer iris$useIsolatedWynncraftVfxFoilBuffer(MultiBufferSource bufferSource, RenderType renderType,
-																		Operation<VertexConsumer> original) {
-		return original.call(bufferSource, iris$wrapVfxRenderType(renderType));
-	}
-
-	@Unique
-	private static RenderType iris$wrapVfxRenderType(RenderType renderType) {
 		if (ImmediateState.captureItemEntityBatches
 			&& ImmediateState.capturePhotonTranslucentVfxPipelines
 			&& renderType != null
 			&& ImmediateState.isWynncraftVfxCandidatePipeline(renderType.pipeline())
 			&& ImmediateState.shouldForceCurrentItemLayerWynnSignal(renderType.pipeline())) {
-			return OuterWrappedRenderType.wrapExactlyOnce("iris:wynncraft_vfx", renderType, WynncraftVfxRenderStateShard.INSTANCE);
+			renderType = OuterWrappedRenderType.wrapExactlyOnce("iris:wynncraft_vfx", renderType, WynncraftVfxRenderStateShard.INSTANCE);
 		}
-		return renderType;
+
+		return original.call(instance, renderType);
 	}
 
 	/**
@@ -86,7 +68,7 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 	 * HEAD/RETURN pair above agrees on which pipeline was forced.
 	 */
 	@Unique
-	private static RenderPipeline iris$findVfxCandidatePipeline(SubmitNodeStorage.ItemSubmit submit) {
+	private static RenderPipeline iris$findVfxCandidatePipeline(ItemFeatureRenderer.Submit submit) {
 		for (BakedQuad quad : submit.quads()) {
 			RenderType renderType = quad.materialInfo().itemRenderType();
 			if (renderType != null && ImmediateState.isWynncraftVfxCandidatePipeline(renderType.pipeline())) {

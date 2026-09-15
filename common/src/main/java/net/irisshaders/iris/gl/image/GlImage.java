@@ -81,6 +81,10 @@ public class GlImage extends GlResource {
 		clearTexture(texture);
 	}
 
+	public void clear() {
+		clearTexture(getGlId());
+	}
+
 	public String getName() {
 		return name;
 	}

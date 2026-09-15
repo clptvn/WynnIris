@@ -62,7 +62,7 @@ public class AmbiencePackMetadataScreen extends Screen {
 		this.addRenderableWidget(this.authorsBox);
 
 		int bottomCenter = this.width / 2 - 50;
-		this.addRenderableWidget(IrisButton.iris$builder(CommonComponents.GUI_CANCEL, button -> this.minecraft.setScreen(parent), buttonTransition)
+		this.addRenderableWidget(IrisButton.iris$builder(CommonComponents.GUI_CANCEL, button -> this.minecraft.gui.setScreen(parent), buttonTransition)
 			.bounds(bottomCenter - 52, this.height - 31, 100, 20)
 			.build());
 		this.createButton = this.addRenderableWidget(IrisButton.iris$builder(Component.translatable("options.iris.create"), button -> createPack(), buttonTransition)
@@ -94,7 +94,7 @@ public class AmbiencePackMetadataScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (event.isEscape()) {
-			this.minecraft.setScreen(parent);
+			this.minecraft.gui.setScreen(parent);
 			return true;
 		}
 		return super.keyPressed(event);
