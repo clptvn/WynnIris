@@ -2,6 +2,7 @@ package net.irisshaders.iris.mixin.entity_render_context;
 
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.irisshaders.iris.mixin.texture.SpriteContentsAccessor;
 import net.irisshaders.iris.mixinterface.ItemContextState;
@@ -134,8 +135,10 @@ public class ItemStackStateLayerMixin {
 	}
 
 	@Inject(method = "submit", at = @At("HEAD"))
-	private void onRender(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int i, int j, int k, CallbackInfo ci, @Share("lastBState") LocalIntRef ref) {
+	private void onRender(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int i, int j, int k, CallbackInfo ci, @Share("lastBState") LocalIntRef ref, @Share("wynnLayerCtx") LocalRef<ItemDisplayContext> ctxRef) {
 		ref.set(CapturedRenderingState.INSTANCE.getCurrentRenderedBlockEntity());
+		ctxRef.set(WynncraftMountArmorOverlay.currentLayerDisplayContext());
+		WynncraftMountArmorOverlay.setCurrentLayerDisplayContext(((ItemContextState) parentState).getDisplayContext());
 		CapturedRenderingState.INSTANCE.setCurrentRenderedItemInHand(iris$isHandDisplayContext());
 		CapturedRenderingState.INSTANCE.setCurrentRenderedItemSkipsItemTint(false);
 		iris$setupId(((ItemContextState) parentState).getDisplayItem(), ((ItemContextState) parentState).getDisplayItemModel());
@@ -155,8 +158,9 @@ public class ItemStackStateLayerMixin {
 	}
 
 	@Inject(method = "submit", at = @At("TAIL"))
-	private void onRenderEnd(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int i, int j, int k, CallbackInfo ci, @Share("lastBState") LocalIntRef ref) {
+	private void onRenderEnd(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int i, int j, int k, CallbackInfo ci, @Share("lastBState") LocalIntRef ref, @Share("wynnLayerCtx") LocalRef<ItemDisplayContext> ctxRef) {
 		CapturedRenderingState.INSTANCE.setCurrentBlockEntity(ref.get());
+		WynncraftMountArmorOverlay.setCurrentLayerDisplayContext(ctxRef.get());
 		CapturedRenderingState.INSTANCE.setCurrentRenderedItem(0);
 		CapturedRenderingState.INSTANCE.setCurrentRenderedItemInHand(false);
 		CapturedRenderingState.INSTANCE.setCurrentRenderedItemSkipsItemTint(false);

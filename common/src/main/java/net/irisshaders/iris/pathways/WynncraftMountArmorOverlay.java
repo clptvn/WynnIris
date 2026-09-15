@@ -64,6 +64,17 @@ public final class WynncraftMountArmorOverlay {
 	private static long textureSequence;
 	private static ArmorSnapshot lastKnownArmor;
 	private static boolean submittingHeadCosmetic;
+	// 26.1: SpecialModelRenderer.submit no longer receives the ItemDisplayContext, so
+	// ItemStackStateLayerMixin stashes the parent layer's context here around submit().
+	private static ItemDisplayContext currentLayerDisplayContext;
+
+	public static void setCurrentLayerDisplayContext(ItemDisplayContext displayContext) {
+		currentLayerDisplayContext = displayContext;
+	}
+
+	public static ItemDisplayContext currentLayerDisplayContext() {
+		return currentLayerDisplayContext;
+	}
 	private static final float FAKE_PLAYER_Y_THRESHOLD = 1024.0F;
 	private static final int FAKE_PLAYER_Y_POSITION_RADIX = 512;
 	private static final int FAKE_PLAYER_STEVE_ALEX_RADIX = 2;
