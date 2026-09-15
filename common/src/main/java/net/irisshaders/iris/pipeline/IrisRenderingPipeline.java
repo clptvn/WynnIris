@@ -1646,7 +1646,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				// No darkening at night since the scene is already dark.
 				float daylightFactor = 0.0f;
 				if (Minecraft.getInstance().level != null) {
-					long dayTime = Minecraft.getInstance().level.getDayTime() % 24000L;
+					long dayTime = Minecraft.getInstance().level.getDefaultClockTime() % 24000L;
 					if (dayTime < 12000) {
 						daylightFactor = (float) Math.sin(dayTime * Math.PI / 12000.0);
 					} else {

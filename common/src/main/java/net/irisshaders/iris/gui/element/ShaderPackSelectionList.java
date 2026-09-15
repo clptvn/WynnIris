@@ -448,7 +448,7 @@ public class ShaderPackSelectionList extends IrisObjectSelectionList<ShaderPackS
 		}
 
 		@Override
-		public void renderContent(GuiGraphics guiGraphics, int mouseX, int mouseY, boolean isHovered, float tickDelta) {
+		public void extractContent(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, boolean isHovered, float tickDelta) {
 			int x = getContentX();
 			int y = getContentY();
 			int entryWidth = getContentWidth();
@@ -477,7 +477,7 @@ public class ShaderPackSelectionList extends IrisObjectSelectionList<ShaderPackS
 				renderedTitle = Component.literal(font.plainSubstrByWidth(renderedTitle.getString(), entryWidth - 20) + "...").setStyle(title.getStyle());
 			}
 
-			guiGraphics.drawCenteredString(font, renderedTitle, (x + entryWidth / 2) - 2, y + (entryHeight - 11) / 2, titleColor);
+			guiGraphics.centeredText(font, renderedTitle, (x + entryWidth / 2) - 2, y + (entryHeight - 11) / 2, titleColor);
 		}
 
 		@Override

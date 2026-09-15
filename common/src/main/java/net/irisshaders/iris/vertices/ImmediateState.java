@@ -87,7 +87,9 @@ public class ImmediateState {
 	}
 
 	public static boolean isWynncraftVfxCandidatePipeline(RenderPipeline pipeline) {
-		return pipeline == RenderPipelines.ITEM_ENTITY_TRANSLUCENT_CULL;
+		// 26.1: translucent item quads render through RenderTypes.itemTranslucent (ITEM_TRANSLUCENT);
+		// ITEM_ENTITY_TRANSLUCENT_CULL no longer exists.
+		return pipeline == RenderPipelines.ITEM_TRANSLUCENT;
 	}
 
 	// Queue of deferred mesh draws (signal-containing batches held until beginTranslucents).
