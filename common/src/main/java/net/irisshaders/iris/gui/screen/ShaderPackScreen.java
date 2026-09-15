@@ -1,5 +1,6 @@
 package net.irisshaders.iris.gui.screen;
 
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
@@ -37,7 +38,6 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -147,7 +147,7 @@ public class ShaderPackScreen extends Screen implements HudHideable, ShaderPackO
 		notifier.onNewFrame();
 		backgroundInit = 1.0f;
 
-		if (Minecraft.getInstance().hasControlDown() && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), GLFW.GLFW_KEY_D)) {
+		if (Minecraft.getInstance().hasControlDown() && InputConstants.isKeyDown(InputConstants.KEY_D)) {
 			Minecraft.getInstance().gui.setScreen(new ConfirmScreen((option) -> {
 				Iris.setDebug(option);
 				Minecraft.getInstance().gui.setScreen(this);
@@ -157,7 +157,7 @@ public class ShaderPackScreen extends Screen implements HudHideable, ShaderPackO
 				Component.literal("No")));
 		}
 
-		if (Minecraft.getInstance().hasControlDown() && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), GLFW.GLFW_KEY_G)) {
+		if (Minecraft.getInstance().hasControlDown() && InputConstants.isKeyDown(InputConstants.KEY_G)) {
 			Minecraft.getInstance().gui.setScreen(new ConfirmScreen((option) -> {
 				try {
 					Iris.getIrisConfig().setUnknown(option);
@@ -232,10 +232,11 @@ public class ShaderPackScreen extends Screen implements HudHideable, ShaderPackO
 		if (this.updateComponent != null && x < widthValue && y > (this.height - 10) && y < this.height) {
 			this.minecraft.gui.setScreen(new ConfirmLinkScreen(bl -> {
 				if (bl) {
-					Iris.getUpdateChecker().getUpdateLink().ifPresent(Util.getPlatform()::openUri);
+					Iris.getUpdateChecker().getUpdateLink().ifPresent(
+						Blaze3D::openUri);
 				}
 				this.minecraft.gui.setScreen(this);
-			}, Iris.getUpdateChecker().getUpdateLink().map(URI::toString).orElse(""), true));
+			}, Iris.getUpdateChecker().getUpdateLink().orElse(null), true));
 		}
 		return super.mouseClicked(event, bl2);
 	}
@@ -409,7 +410,7 @@ public class ShaderPackScreen extends Screen implements HudHideable, ShaderPackO
 			}
 		} else if (event.isCycleFocus()) {
 			if (!optionMenuOpen) {
-				shaderPackList.keyPressed(new KeyEvent(GLFW.GLFW_KEY_ENTER, 0, 0));
+				shaderPackList.keyPressed(new KeyEvent(InputConstants.KEY_RETURN, 0, 0));
 			}
 
 			this.optionMenuOpen = !this.optionMenuOpen;
@@ -424,7 +425,7 @@ public class ShaderPackScreen extends Screen implements HudHideable, ShaderPackO
 			this.init();
 
 			this.setFocused(null);
-		} else if (event.key() == GLFW.GLFW_KEY_F1 && this.showHideButton != null) {
+		} else if (event.key() == InputConstants.KEY_F1 && this.showHideButton != null) {
 			this.guiHidden = !guiHidden;
 			this.init();
 		}
@@ -678,7 +679,7 @@ public class ShaderPackScreen extends Screen implements HudHideable, ShaderPackO
 	}
 
 	private void openShaderPackFolder() {
-		CompletableFuture.runAsync(() -> Util.getPlatform().openUri(Iris.getShaderpacksDirectoryManager().getDirectoryUri()));
+		CompletableFuture.runAsync(() -> Blaze3D.openUri(Iris.getShaderpacksDirectoryManager().getDirectoryUri()));
 	}
 
 	// Let the screen know if an element is hovered or not, allowing for accurately updating which element is hovered

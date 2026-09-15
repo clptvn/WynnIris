@@ -99,10 +99,10 @@ public class MixinFogRenderer {
 		try {
 			if (sunTintActive && camera.getFluidInCamera() == FogType.NONE) {
 				float tickDelta = CapturedRenderingState.INSTANCE.getTickDelta();
-				int rawBiomeARGB = camera.attributeProbe().getValue(EnvironmentAttributes.FOG_COLOR, tickDelta);
-				float pureR = ARGB.redFloat(rawBiomeARGB);
-				float pureG = ARGB.greenFloat(rawBiomeARGB);
-				float pureB = ARGB.blueFloat(rawBiomeARGB);
+				org.joml.Vector3fc rawBiome = camera.attributeProbe().getValue(EnvironmentAttributes.FOG_COLOR, tickDelta);
+				float pureR = rawBiome.x();
+				float pureG = rawBiome.y();
+				float pureB = rawBiome.z();
 
 				float vanLuma = rawR * 0.2126f + rawG * 0.7152f + rawB * 0.0722f;
 				float pureLuma = pureR * 0.2126f + pureG * 0.7152f + pureB * 0.0722f;

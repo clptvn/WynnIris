@@ -1,9 +1,9 @@
 package net.irisshaders.iris.gl;
 
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.opengl.GlDevice;
-import com.mojang.blaze3d.opengl.GlStateManager;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.backend.opengl.GlDevice;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -335,16 +335,28 @@ public class IrisRenderSystem {
 		return GL.getCapabilities().GL_ARB_draw_buffers_blend || GL.getCapabilities().OpenGL40;
 	}
 
+	public static void disableBlend() {
+		for (int i = 0; i < GlStateManagerAccessor.getBLEND_ENABLE().length; i++) {
+			GlStateManager._disableBlend(i);
+		}
+	}
+
+	public static void enableBlend() {
+		for (int i = 0; i < GlStateManagerAccessor.getBLEND_ENABLE().length; i++) {
+			GlStateManager._enableBlend(i);
+		}
+	}
+
 	public static void disableBufferBlend(int buffer) {
 		RenderSystem.assertOnRenderThread();
 		GL32C.glDisablei(GL32C.GL_BLEND, buffer);
-		((BooleanStateExtended) GlStateManagerAccessor.getBLEND()[0].mode).setUnknownState();
+		GlStateManagerAccessor.getBLEND_ENABLE()[buffer] = false;
 	}
 
 	public static void enableBufferBlend(int buffer) {
 		RenderSystem.assertOnRenderThread();
 		GL32C.glEnablei(GL32C.GL_BLEND, buffer);
-		((BooleanStateExtended) GlStateManagerAccessor.getBLEND()[0].mode).setUnknownState();
+		GlStateManagerAccessor.getBLEND_ENABLE()[buffer] = true;
 	}
 
 	public static void blendFuncSeparatei(int buffer, int srcRGB, int dstRGB, int srcAlpha, int dstAlpha) {

@@ -1,11 +1,12 @@
 package net.irisshaders.iris.gl.state;
 
-import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormatElement;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 
 import java.util.List;
+
+import com.mojang.renderpearl.api.vertex.VertexFormatElement;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
 
@@ -18,6 +19,7 @@ public class ShaderAttributeInputs {
 	private boolean normal;
 	private boolean newLines;
 	private boolean glint;
+	private boolean specialGlint;
 	private boolean text;
 	private int entityComponents;
 	// WARNING: adding new fields requires updating hashCode and equals methods!
@@ -34,10 +36,12 @@ public class ShaderAttributeInputs {
             format = WorldRenderingSettings.INSTANCE.getVertexFormat().getVertexFormat();
         }
 
+		this.specialGlint = glint && format.contains("UV3");
+
 		format.getElements().forEach(n -> {
 			var name = n.name();
 
-			if ("Color".equals(name)) {
+			if ("Color".equals(name) || "a_Color".equals(name)) {
 				color = true;
 			}
 
@@ -45,7 +49,7 @@ public class ShaderAttributeInputs {
 				newLines = true;
 			}
 
-			if ("UV0".equals(name)) {
+			if ("UV0".equals(name) || "a_TexCoord".equals(name)) {
 				tex = true;
 			}
 
@@ -53,11 +57,11 @@ public class ShaderAttributeInputs {
 				overlay = true;
 			}
 
-			if ("UV2".equals(name) && !isFullbright) {
+			if (("UV2".equals(name) || "a_LightAndData".equals(name)) && !isFullbright) {
 				light = true;
 			}
 
-			if ("Normal".equals(name)) {
+			if ("Normal".equals(name) || "iris_Normal".equals(name)) {
 				normal = true;
 			}
 		});
@@ -111,6 +115,10 @@ public class ShaderAttributeInputs {
 		return glint;
 	}
 
+	public boolean isSpecialGlint() {
+		return specialGlint;
+	}
+
 	public int getEntityComponents() {
 		return entityComponents;
 	}
@@ -126,6 +134,7 @@ public class ShaderAttributeInputs {
 		result = prime * result + (normal ? 1231 : 1237);
 		result = prime * result + (newLines ? 1231 : 1237);
 		result = prime * result + (glint ? 1231 : 1237);
+		result = prime * result + (specialGlint ? 1231 : 1237);
 		result = prime * result + (text ? 1231 : 1237);
 		result = prime * result + entityComponents;
 		return result;
@@ -153,6 +162,8 @@ public class ShaderAttributeInputs {
 		if (newLines != other.newLines)
 			return false;
 		if (glint != other.glint)
+			return false;
+		if (specialGlint != other.specialGlint)
 			return false;
 		if (text != other.text)
 			return false;

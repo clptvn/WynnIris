@@ -1224,17 +1224,8 @@ public class EntityPatcher {
 			// this stage. But this is needed for the pass-through behavior.
 			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
 				"uniform sampler2D iris_overlay;",
-				"out vec4 entityColor;",
-				"out vec4 iris_vertexColor;",
-				"flat out int iris_wynncraft_glint;",
-				"flat out int iris_wynncraft_translucency;",
-				"flat out int iris_wynncraft_armor_overlay;",
-				"out vec2 iris_wynncraft_texcoord;",
-				"out vec2 iris_wynncraft_midtex;",
-				"out vec3 iris_wynncraft_position;",
 				"vec3 irisw_pos;",
 				"vec2 irisw_uv0;",
-				"out float iris_wynncraft_nearfade;",
 				parameters.inputs.isIE() ? "uniform ivec2 iris_OverlayUV;" : "in ivec2 iris_UV1;");
 
 			// Create our own main function to wrap the existing main function, so that we
@@ -1276,135 +1267,12 @@ public class EntityPatcher {
 			// Function goes to BEFORE_FUNCTIONS (needs data declared above it).
 			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_FUNCTIONS, IRISW_APPLY_PLAYER_FUNC);
 			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS, IRISW_PLAYER_DATA);
-		} else if (parameters.type.glShaderType == ShaderType.TESSELATION_CONTROL) {
-			// replace read references to grab the color from the first vertex.
-			root.replaceReferenceExpressions(t, "entityColor", "entityColor[gl_InvocationID]");
-
-			// TODO: this is passthrough behavior
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-				"patch out vec4 entityColorTCS;",
-				"in vec4 entityColor[];",
-				"out vec4 iris_vertexColorTCS[];",
-				"in vec4 iris_vertexColor[];",
-				"flat in int iris_wynncraft_glint[];",
-				"flat out int iris_wynncraft_glintTCS[];",
-				"flat in int iris_wynncraft_translucency[];",
-				"flat out int iris_wynncraft_translucencyTCS[];",
-				"flat in int iris_wynncraft_armor_overlay[];",
-				"flat out int iris_wynncraft_armor_overlayTCS[];",
-				"in vec2 iris_wynncraft_texcoord[];",
-				"out vec2 iris_wynncraft_texcoordTCS[];",
-				"in vec2 iris_wynncraft_midtex[];",
-				"out vec2 iris_wynncraft_midtexTCS[];",
-				"in vec3 iris_wynncraft_position[];",
-				"out vec3 iris_wynncraft_positionTCS[];",
-				"in float iris_wynncraft_nearfade[];",
-				"out float iris_wynncraft_nearfadeTCS[];");
-			tree.prependMainFunctionBody(t,
-				"entityColorTCS = entityColor[gl_InvocationID];",
-				"iris_vertexColorTCS[gl_InvocationID] = iris_vertexColor[gl_InvocationID];",
-				"iris_wynncraft_glintTCS[gl_InvocationID] = iris_wynncraft_glint[gl_InvocationID];",
-				"iris_wynncraft_translucencyTCS[gl_InvocationID] = iris_wynncraft_translucency[gl_InvocationID];",
-				"iris_wynncraft_armor_overlayTCS[gl_InvocationID] = iris_wynncraft_armor_overlay[gl_InvocationID];",
-				"iris_wynncraft_texcoordTCS[gl_InvocationID] = iris_wynncraft_texcoord[gl_InvocationID];",
-				"iris_wynncraft_midtexTCS[gl_InvocationID] = iris_wynncraft_midtex[gl_InvocationID];",
-				"iris_wynncraft_positionTCS[gl_InvocationID] = iris_wynncraft_position[gl_InvocationID];",
-				"iris_wynncraft_nearfadeTCS[gl_InvocationID] = iris_wynncraft_nearfade[gl_InvocationID];");
-		} else if (parameters.type.glShaderType == ShaderType.TESSELATION_EVAL) {
-			// replace read references to grab the color from the first vertex.
-			root.replaceReferenceExpressions(t, "entityColor", "entityColorTCS");
-
-			// TODO: this is passthrough behavior
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-				"out vec4 entityColorTES;",
-				"patch in vec4 entityColorTCS;",
-				"out vec4 iris_vertexColorTES;",
-				"in vec4 iris_vertexColorTCS[];",
-				"flat in int iris_wynncraft_glintTCS[];",
-				"flat out int iris_wynncraft_glintTES;",
-				"flat in int iris_wynncraft_translucencyTCS[];",
-				"flat out int iris_wynncraft_translucencyTES;",
-				"flat in int iris_wynncraft_armor_overlayTCS[];",
-				"flat out int iris_wynncraft_armor_overlayTES;",
-				"in vec2 iris_wynncraft_texcoordTCS[];",
-				"out vec2 iris_wynncraft_texcoordTES;",
-				"in vec2 iris_wynncraft_midtexTCS[];",
-				"out vec2 iris_wynncraft_midtexTES;",
-				"in vec3 iris_wynncraft_positionTCS[];",
-				"out vec3 iris_wynncraft_positionTES;",
-				"in float iris_wynncraft_nearfadeTCS[];",
-				"out float iris_wynncraft_nearfadeTES;");
-			tree.prependMainFunctionBody(t,
-				"entityColorTES = entityColorTCS;",
-				"iris_vertexColorTES = iris_vertexColorTCS[0];",
-				"iris_wynncraft_glintTES = iris_wynncraft_glintTCS[0];",
-				"iris_wynncraft_translucencyTES = iris_wynncraft_translucencyTCS[0];",
-				"iris_wynncraft_armor_overlayTES = iris_wynncraft_armor_overlayTCS[0];",
-				"iris_wynncraft_texcoordTES = iris_wynncraft_texcoordTCS[0];",
-				"iris_wynncraft_midtexTES = iris_wynncraft_midtexTCS[0];",
-				"iris_wynncraft_positionTES = iris_wynncraft_positionTCS[0];",
-				"iris_wynncraft_nearfadeTES = iris_wynncraft_nearfadeTCS[0];");
-		} else if (parameters.type.glShaderType == ShaderType.GEOMETRY) {
-			// replace read references to grab the color from the first vertex.
-			root.replaceReferenceExpressions(t, "entityColor", "entityColor[0]");
-
-			// TODO: this is passthrough behavior
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-				"out vec4 entityColorGS;",
-				"in vec4 entityColor[];",
-				"out vec4 iris_vertexColorGS;",
-				"in vec4 iris_vertexColor[];",
-				"flat in int iris_wynncraft_glint[];",
-				"flat out int iris_wynncraft_glintGS;",
-				"flat in int iris_wynncraft_translucency[];",
-				"flat out int iris_wynncraft_translucencyGS;",
-				"flat in int iris_wynncraft_armor_overlay[];",
-				"flat out int iris_wynncraft_armor_overlayGS;",
-				"in vec2 iris_wynncraft_texcoord[];",
-				"out vec2 iris_wynncraft_texcoordGS;",
-				"in vec2 iris_wynncraft_midtex[];",
-				"out vec2 iris_wynncraft_midtexGS;",
-				"in vec3 iris_wynncraft_position[];",
-				"out vec3 iris_wynncraft_positionGS;",
-				"in float iris_wynncraft_nearfade[];",
-				"out float iris_wynncraft_nearfadeGS;");
-			tree.prependMainFunctionBody(t,
-				"entityColorGS = entityColor[0];",
-				"iris_vertexColorGS = iris_vertexColor[0];",
-				"iris_wynncraft_glintGS = iris_wynncraft_glint[0];",
-				"iris_wynncraft_translucencyGS = iris_wynncraft_translucency[0];",
-				"iris_wynncraft_armor_overlayGS = iris_wynncraft_armor_overlay[0];",
-				"iris_wynncraft_texcoordGS = iris_wynncraft_texcoord[0];",
-				"iris_wynncraft_midtexGS = iris_wynncraft_midtex[0];",
-				"iris_wynncraft_positionGS = iris_wynncraft_position[0];",
-				"iris_wynncraft_nearfadeGS = iris_wynncraft_nearfade[0];");
-
-			if (parameters.hasTesselation) {
-				root.rename("iris_vertexColor", "iris_vertexColorTES");
-				root.rename("entityColor", "entityColorTES");
-				root.rename("iris_wynncraft_glint", "iris_wynncraft_glintTES");
-				root.rename("iris_wynncraft_translucency", "iris_wynncraft_translucencyTES");
-				root.rename("iris_wynncraft_armor_overlay", "iris_wynncraft_armor_overlayTES");
-				root.rename("iris_wynncraft_texcoord", "iris_wynncraft_texcoordTES");
-				root.rename("iris_wynncraft_midtex", "iris_wynncraft_midtexTES");
-				root.rename("iris_wynncraft_position", "iris_wynncraft_positionTES");
-				root.rename("iris_wynncraft_nearfade", "iris_wynncraft_nearfadeTES");
-			}
 		} else if (parameters.type.glShaderType == ShaderType.FRAGMENT) {
 			boolean hadSampler0BeforeWynnIrisInjection = root.identifierIndex.has("Sampler0");
 			iris$logShaderPatchDebug("entity-fragment-start",
 				"[WynnIris EntityPatch] fragment start program={} hasSampler0Before={} hasGeo={} hasTes={} hand={}",
 				parameters.type, hadSampler0BeforeWynnIrisInjection, parameters.hasGeometry, parameters.hasTesselation, parameters.isHandProgram());
 
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-				"in vec4 entityColor;", "in vec4 iris_vertexColor;",
-				"flat in int iris_wynncraft_glint;",
-				"flat in int iris_wynncraft_translucency;",
-				"flat in int iris_wynncraft_armor_overlay;",
-				"in vec2 iris_wynncraft_texcoord;",
-				"in vec2 iris_wynncraft_midtex;",
-				"in vec3 iris_wynncraft_position;",
-				"in float iris_wynncraft_nearfade;");
 
 			tree.prependMainFunctionBody(t,
 				"float iris_vertexColorAlpha = iris_vertexColor.a;",
@@ -1630,29 +1498,18 @@ public class EntityPatcher {
 				}
 			}
 
-			// Different output name to avoid a name collision in the geometry or tessellation stage.
-			if (parameters.hasGeometry) {
-				root.rename("entityColor", "entityColorGS");
-				root.rename("iris_vertexColor", "iris_vertexColorGS");
-				root.rename("iris_wynncraft_glint", "iris_wynncraft_glintGS");
-				root.rename("iris_wynncraft_translucency", "iris_wynncraft_translucencyGS");
-				root.rename("iris_wynncraft_armor_overlay", "iris_wynncraft_armor_overlayGS");
-				root.rename("iris_wynncraft_texcoord", "iris_wynncraft_texcoordGS");
-				root.rename("iris_wynncraft_midtex", "iris_wynncraft_midtexGS");
-				root.rename("iris_wynncraft_position", "iris_wynncraft_positionGS");
-				root.rename("iris_wynncraft_nearfade", "iris_wynncraft_nearfadeGS");
-			} else if (parameters.hasTesselation) {
-				root.rename("entityColor", "entityColorTES");
-				root.rename("iris_vertexColor", "iris_vertexColorTES");
-				root.rename("iris_wynncraft_glint", "iris_wynncraft_glintTES");
-				root.rename("iris_wynncraft_translucency", "iris_wynncraft_translucencyTES");
-				root.rename("iris_wynncraft_armor_overlay", "iris_wynncraft_armor_overlayTES");
-				root.rename("iris_wynncraft_texcoord", "iris_wynncraft_texcoordTES");
-				root.rename("iris_wynncraft_midtex", "iris_wynncraft_midtexTES");
-				root.rename("iris_wynncraft_position", "iris_wynncraft_positionTES");
-				root.rename("iris_wynncraft_nearfade", "iris_wynncraft_nearfadeTES");
-			}
 		}
+
+		VaryingTransformer.add(t, tree, parameters, Type.F32VEC4, "entityColor");
+		VaryingTransformer.add(t, tree, parameters, Type.F32VEC4, "iris_vertexColor");
+		// WynnIris varyings (ints are declared flat automatically).
+		VaryingTransformer.add(t, tree, parameters, Type.INT32, "iris_wynncraft_glint");
+		VaryingTransformer.add(t, tree, parameters, Type.INT32, "iris_wynncraft_translucency");
+		VaryingTransformer.add(t, tree, parameters, Type.INT32, "iris_wynncraft_armor_overlay");
+		VaryingTransformer.add(t, tree, parameters, Type.F32VEC2, "iris_wynncraft_texcoord");
+		VaryingTransformer.add(t, tree, parameters, Type.F32VEC2, "iris_wynncraft_midtex");
+		VaryingTransformer.add(t, tree, parameters, Type.F32VEC3, "iris_wynncraft_position");
+		VaryingTransformer.add(t, tree, parameters, Type.FLOAT32, "iris_wynncraft_nearfade");
 	}
 
 	// ====================================================================================
@@ -2338,76 +2195,17 @@ public class EntityPatcher {
 		root.processMatches(t, uniformIntBlockEntityId, ASTNode::detachAndDelete);
 		root.processMatches(t, uniformIntCurrentRenderedItemId, ASTNode::detachAndDelete);
 
-		if (parameters.type.glShaderType == ShaderType.GEOMETRY) {
-			root.replaceReferenceExpressions(t, "entityId",
-				"iris_entityInfo[0].x");
-
-			root.replaceReferenceExpressions(t, "blockEntityId",
-				irisw_decodeBlockEntityId("iris_entityInfo[0].y"));
-
-			root.replaceReferenceExpressions(t, "currentRenderedItemId",
-				"iris_entityInfo[0].z");
-		} else {
-			root.replaceReferenceExpressions(t, "entityId",
-				"iris_entityInfo.x");
-
-			root.replaceReferenceExpressions(t, "blockEntityId",
-				irisw_decodeBlockEntityId("iris_entityInfo.y"));
-
-			root.replaceReferenceExpressions(t, "currentRenderedItemId",
-				"iris_entityInfo.z");
-		}
+		root.replaceReferenceExpressions(t, "entityId", "iris_entityInfo.x");
+		root.replaceReferenceExpressions(t, "blockEntityId",
+			irisw_decodeBlockEntityId("iris_entityInfo.y"));
+		root.replaceReferenceExpressions(t, "currentRenderedItemId", "iris_entityInfo.z");
 
 		if (parameters.type.glShaderType == ShaderType.VERTEX) {
-			// add our own declarations
-			// TODO: We're exposing entityColor to this stage even if it isn't declared in
-			// this stage. But this is needed for the pass-through behavior.
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-				"flat out ivec3 iris_entityInfo;",
-				"in ivec3 iris_Entity;");
-
-			// Create our own main function to wrap the existing main function, so that we
-			// can pass through the overlay color at the end to the geometry or fragment
-			// stage.
-			tree.prependMainFunctionBody(t,
-				"iris_entityInfo = iris_Entity;");
-		} else if (parameters.type.glShaderType == ShaderType.TESSELATION_CONTROL) {
-			// TODO: this is passthrough behavior
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-				"flat out ivec3 iris_entityInfoTCS[];",
-				"flat in ivec3 iris_entityInfo[];");
-			root.replaceReferenceExpressions(t, "iris_entityInfo", "iris_EntityInfo[gl_InvocationID]");
-
-			tree.prependMainFunctionBody(t,
-				"iris_entityInfoTCS[gl_InvocationID] = iris_entityInfo[gl_InvocationID];");
-		} else if (parameters.type.glShaderType == ShaderType.TESSELATION_EVAL) {
-			// TODO: this is passthrough behavior
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-				"flat out ivec3 iris_entityInfoTES;",
-				"flat in ivec3 iris_entityInfoTCS[];");
-			tree.prependMainFunctionBody(t,
-				"iris_entityInfoTES = iris_entityInfoTCS[0];");
-
-			root.replaceReferenceExpressions(t, "iris_entityInfo", "iris_EntityInfoTCS[0]");
-
-		} else if (parameters.type.glShaderType == ShaderType.GEOMETRY) {
-			// TODO: this is passthrough behavior
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-				"flat out ivec3 iris_entityInfoGS;",
-				"flat in ivec3 iris_entityInfo" + (parameters.hasTesselation ? "TES" : "") + "[];");
-			tree.prependMainFunctionBody(t,
-				"iris_entityInfoGS = iris_entityInfo" + (parameters.hasTesselation ? "TES" : "") + "[0];");
-		} else if (parameters.type.glShaderType == ShaderType.FRAGMENT) {
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-				"flat in ivec3 iris_entityInfo;");
-
-			// Different output name to avoid a name collision in the geometry shader.
-			if (parameters.hasGeometry) {
-				root.rename("iris_entityInfo", "iris_EntityInfoGS");
-			} else if (parameters.hasTesselation) {
-				root.rename("iris_entityInfo", "iris_entityInfoTES");
-			}
+			tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "in ivec3 iris_Entity;");
+			tree.prependMainFunctionBody(t, "iris_entityInfo = iris_Entity;");
 		}
+
+		VaryingTransformer.add(t, tree, parameters, Type.I32VEC3, "iris_entityInfo");
 	}
 
 	private static void iris$logShaderPatchDebug(String key, String message, Object... args) {

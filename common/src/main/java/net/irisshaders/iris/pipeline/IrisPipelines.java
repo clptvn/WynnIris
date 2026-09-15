@@ -1,6 +1,6 @@
 package net.irisshaders.iris.pipeline;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.datafixers.types.Func;
 import it.unimi.dsi.fastutil.Function;
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
@@ -36,6 +36,11 @@ public class IrisPipelines {
 		assignToMain(RenderPipelines.ENTITY_TRANSLUCENT_CULL, p -> getTranslucent(p));
 		assignToMain(RenderPipelines.ITEM_TRANSLUCENT, p -> getTranslucent(p));
 		assignToMain(RenderPipelines.ITEM_CUTOUT, p -> getCutout(p));
+		assignToMain(RenderPipelines.ITEM_CUTOUT_GLINT, p -> getGlint(ShaderKey.ENTITIES_CUTOUT_GLINT));
+		assignToMain(RenderPipelines.ENTITY_SOLID_GLINT, p -> getGlint(ShaderKey.ENTITIES_SOLID_GLINT));
+		assignToMain(RenderPipelines.ITEM_TRANSLUCENT_GLINT, p -> getGlint(ShaderKey.ENTITIES_TRANSLUCENT_GLINT));
+		assignToMain(RenderPipelines.ITEM_TRANSLUCENT_GLINT_SPECIAL, p -> getGlint(ShaderKey.ENTITIES_TRANSLUCENT_GLINT_SPECIAL));
+		assignToMain(RenderPipelines.ITEM_CUTOUT_GLINT_SPECIAL, p -> getGlint(ShaderKey.ENTITIES_CUTOUT_GLINT_SPECIAL));
 		assignToMain(RenderPipelines.ENTITY_TRANSLUCENT, p -> getTranslucent(p));
 		assignToMain(RenderPipelines.ENTITY_SHADOW, p -> getTranslucent(p));
 		assignToMain(RenderPipelines.LINES, p -> ShaderKey.LINES);
@@ -50,10 +55,10 @@ public class IrisPipelines {
 		assignToMain(RenderPipelines.WATER_MASK, p -> ShaderKey.BASIC);
 		assignToMain(RenderPipelines.GLINT, p -> ShaderKey.GLINT);
 		assignToMain(RenderPipelines.ARMOR_CUTOUT_NO_CULL, p -> WorldRenderingSettings.INSTANCE.shouldSeparateEntityDraws() ? getTranslucent(p) : getCutout(p));
+		assignToMain(RenderPipelines.ARMOR_CUTOUT_NO_CULL_GLINT, p -> getGlint(ShaderKey.ENTITIES_CUTOUT_GLINT_ARMOR));
 		assignToMain(RenderPipelines.EYES, p -> ShaderKey.ENTITIES_EYES);
 		assignToMain(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, p -> ShaderKey.ENTITIES_EYES_TRANS);
 		assignToMain(RenderPipelines.ARMOR_DECAL_CUTOUT_NO_CULL, p -> WorldRenderingSettings.INSTANCE.shouldSeparateEntityDraws() ? getTranslucent(p) : getCutout(p));
-		assignToMain(RenderPipelines.ARMOR_TRANSLUCENT, p -> getTranslucent(p));
 		assignToMain(RenderPipelines.BREEZE_WIND, p -> getTranslucent(p));
 		assignToMain(RenderPipelines.ENTITY_SOLID, p -> getSolid(p));
 		assignToMain(RenderPipelines.ENTITY_SOLID_Z_OFFSET_FORWARD, p -> getSolid(p));
@@ -67,20 +72,17 @@ public class IrisPipelines {
 		assignToMain(RenderPipelines.BEACON_BEAM_TRANSLUCENT, p -> ShaderKey.BEACON);
 		assignToMain(RenderPipelines.END_PORTAL, p -> ShaderKey.BLOCK_ENTITY);
 		assignToMain(RenderPipelines.END_SKY, p -> ShaderKey.SKY_TEXTURED);
-		assignToMain(RenderPipelines.WEATHER_DEPTH_WRITE, p -> ShaderKey.WEATHER);
-		assignToMain(RenderPipelines.WEATHER_NO_DEPTH_WRITE, p -> ShaderKey.WEATHER);
 		assignToMain(RenderPipelines.TEXT, p -> getText(p));
 		assignToMain(RenderPipelines.TEXT_POLYGON_OFFSET, p -> getText(p));
 		assignToMain(RenderPipelines.TEXT_SEE_THROUGH, p -> getText(p));
 		assignToMain(RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH, p -> getTextIntensity(p));
-		assignToMain(RenderPipelines.TEXT_BACKGROUND, p -> ShaderKey.TEXT_BG);
-		assignToMain(RenderPipelines.TEXT_BACKGROUND_SEE_THROUGH, p -> ShaderKey.TEXT_BG);
 		assignToMain(RenderPipelines.TEXT_GRAYSCALE, p -> getTextIntensity(p));
 		assignToMain(RenderPipelines.CRUMBLING, p -> ShaderKey.CRUMBLING);
 		assignToMain(RenderPipelines.LEASH, p -> ShaderKey.LEASH);
 		assignToMain(RenderPipelines.CLOUDS, p -> ShaderKey.CLOUDS);
 		assignToMain(RenderPipelines.FLAT_CLOUDS, p -> ShaderKey.CLOUDS);
 		assignToMain(RenderPipelines.BANNER_PATTERN, p -> getTranslucent(p));
+		assignToMain(RenderPipelines.WEATHER, p -> ShaderKey.WEATHER);
 
 		assignToShadow(RenderPipelines.SOLID_BLOCK, p -> ShaderKey.SHADOW_TERRAIN_CUTOUT);
 		assignToShadow(RenderPipelines.SOLID_TERRAIN, p -> ShaderKey.SHADOW_TERRAIN_CUTOUT);
@@ -109,8 +111,6 @@ public class IrisPipelines {
 
 		assignToShadow(RenderPipelines.ENERGY_SWIRL, p -> ShaderKey.SHADOW_ENTITIES_CUTOUT);
 		assignToShadow(RenderPipelines.GLINT, p -> ShaderKey.SHADOW_ENTITIES_CUTOUT);
-		assignToShadow(RenderPipelines.WEATHER_DEPTH_WRITE, p -> ShaderKey.SHADOW_PARTICLES);
-		assignToShadow(RenderPipelines.WEATHER_NO_DEPTH_WRITE, p -> ShaderKey.SHADOW_PARTICLES);
 		assignToShadow(RenderPipelines.OPAQUE_PARTICLE, p -> ShaderKey.SHADOW_PARTICLES);
 		assignToShadow(RenderPipelines.TRANSLUCENT_PARTICLE, p -> ShaderKey.SHADOW_PARTICLES);
 		assignToShadow(RenderPipelines.LINES, p -> ShaderKey.SHADOW_LINES);
@@ -120,15 +120,12 @@ public class IrisPipelines {
 		assignToShadow(RenderPipelines.TEXT_POLYGON_OFFSET, p -> ShaderKey.SHADOW_TEXT);
 		assignToShadow(RenderPipelines.TEXT_SEE_THROUGH, p -> ShaderKey.SHADOW_TEXT);
 		assignToShadow(RenderPipelines.TEXT_GRAYSCALE_SEE_THROUGH, p -> ShaderKey.SHADOW_TEXT_INTENSITY);
-		assignToShadow(RenderPipelines.TEXT_BACKGROUND, p -> ShaderKey.SHADOW_TEXT_BG);
-		assignToShadow(RenderPipelines.TEXT_BACKGROUND_SEE_THROUGH, p -> ShaderKey.SHADOW_TEXT_BG);
 		assignToShadow(RenderPipelines.TEXT_GRAYSCALE, p -> ShaderKey.SHADOW_TEXT_INTENSITY);
 		assignToShadow(RenderPipelines.WATER_MASK, p -> ShaderKey.SHADOW_BASIC);
 		assignToShadow(RenderPipelines.BEACON_BEAM_OPAQUE, p -> ShaderKey.SHADOW_BEACON_BEAM);
 		assignToShadow(RenderPipelines.BEACON_BEAM_TRANSLUCENT, p -> ShaderKey.SHADOW_BEACON_BEAM);
 		assignToShadow(RenderPipelines.END_PORTAL, p -> ShaderKey.SHADOW_BLOCK);
 		assignToShadow(RenderPipelines.END_GATEWAY, p -> ShaderKey.SHADOW_BLOCK);
-		assignToShadow(RenderPipelines.ARMOR_TRANSLUCENT, p -> ShaderKey.SHADOW_ENTITIES_CUTOUT);
 		assignToShadow(RenderPipelines.LIGHTNING, p -> ShaderKey.SHADOW_LIGHTNING);
 		assignToShadow(RenderPipelines.DRAGON_RAYS, p -> ShaderKey.SHADOW_LIGHTNING);
 
@@ -184,6 +181,22 @@ public class IrisPipelines {
 		coreShaderMapShadow.put(pipeline, o);
 	}
 
+	private static ShaderKey getGlint(ShaderKey key) {
+		if (!HandRenderer.INSTANCE.isActive()) {
+			return key;
+		}
+
+		boolean solid = HandRenderer.INSTANCE.isRenderingSolid();
+		return switch (key) {
+			case ENTITIES_CUTOUT_GLINT_SPECIAL, ENTITIES_TRANSLUCENT_GLINT_SPECIAL ->
+				solid ? ShaderKey.HAND_CUTOUT_GLINT_SPECIAL : ShaderKey.HAND_TRANSLUCENT_GLINT_SPECIAL;
+			case ENTITIES_CUTOUT_GLINT_ARMOR ->
+				solid ? ShaderKey.HAND_CUTOUT_GLINT_ARMOR : ShaderKey.HAND_TRANSLUCENT_GLINT_ARMOR;
+			case ENTITIES_SOLID_GLINT -> solid ? ShaderKey.HAND_CUTOUT_GLINT : ShaderKey.HAND_TRANSLUCENT_GLINT;
+			default -> solid ? ShaderKey.HAND_CUTOUT_GLINT_DIFFUSE : ShaderKey.HAND_TRANSLUCENT_GLINT_DIFFUSE;
+		};
+	}
+
 	private static ShaderKey getCutout(Object p) {
 		IrisRenderingPipeline pipeline = (IrisRenderingPipeline) p;
 
@@ -223,7 +236,7 @@ public class IrisPipelines {
 	@Nullable
 	public static ShaderKey getPipeline(IrisRenderingPipeline pipeline, RenderPipeline shader) {
         if (shader.getLocation().getNamespace().contains("sodium")) {
-            if (shader.getColorTargetState().blendFunction().isPresent()) {
+            if (shader.getColorTargetStates().get(0).blendFunction().isPresent()) {
                 return ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? ShaderKey.SHADOW_SODIUM_TERRAIN_TRANSLUCENT : ShaderKey.SODIUM_TERRAIN_TRANSLUCENT;
             } else if (shader.getShaderDefines().asSourceDirectives().contains("CUTOUT")) {
                 return ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? ShaderKey.SHADOW_SODIUM_TERRAIN_CUTOUT : ShaderKey.SODIUM_TERRAIN_CUTOUT;

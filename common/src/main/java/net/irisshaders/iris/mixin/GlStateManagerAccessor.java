@@ -1,13 +1,18 @@
 package net.irisshaders.iris.mixin;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(value = GlStateManager.class, remap = false)
 public interface GlStateManagerAccessor {
 	@Accessor("BLEND")
-	static GlStateManager.BlendState[] getBLEND() {
+	static GlStateManager.BlendState getBLEND() {
+		throw new UnsupportedOperationException("Not accessed");
+	}
+
+	@Accessor("BLEND_ENABLE")
+	static boolean[] getBLEND_ENABLE() {
 		throw new UnsupportedOperationException("Not accessed");
 	}
 

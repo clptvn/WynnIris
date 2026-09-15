@@ -1,6 +1,6 @@
 package net.irisshaders.iris.uniforms;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.compat.dh.DHCompat;
@@ -155,9 +155,9 @@ public final class CommonUniforms {
 		}, StateUpdateNotifiers.bindTextureNotifier);
 
 		uniforms.uniform4i("blendFunc", () -> {
-			GlStateManager.BlendState blend = GlStateManagerAccessor.getBLEND()[0];
+			GlStateManager.BlendState blend = GlStateManagerAccessor.getBLEND();
 
-			if (((BooleanStateAccessor) blend.mode).isEnabled()) {
+			if (GlStateManagerAccessor.getBLEND_ENABLE()[0]) {
 				return new Vector4i(blend.srcRgb, blend.dstRgb, blend.srcAlpha, blend.dstAlpha);
 			} else {
 				return ZERO_VECTOR_4i;
@@ -286,12 +286,12 @@ public final class CommonUniforms {
 			return ZERO_VECTOR_3d;
 		}
 
-		int skyColor = client.gameRenderer.mainCamera().attributeProbe().getValue(EnvironmentAttributes.SKY_COLOR,
+		var skyColor = client.gameRenderer.mainCamera().attributeProbe().getValue(EnvironmentAttributes.SKY_COLOR,
 			CapturedRenderingState.INSTANCE.getTickDelta());
 
-		double r = ARGB.redFloat(skyColor);
-		double g = ARGB.greenFloat(skyColor);
-		double b = ARGB.blueFloat(skyColor);
+		double r = skyColor.x();
+		double g = skyColor.y();
+		double b = skyColor.z();
 
 		// Override sky color when Wynncraft skybox is active.
 		// Shader packs use skyColor for ambient sky lighting (deferred pass) and reflections.

@@ -395,9 +395,9 @@ public class VanillaCoreTransformer {
 		tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS, """
 			layout(std140) uniform iris_DynamicTransforms {
 			    mat4 ModelViewMat;
+			    mat4 TextureMat;
 			    vec4 ColorModulator;
 			    vec3 ModelOffset;
-			    mat4 TextureMat;
 			} iris_transforms;
 			""",
 			"""
@@ -408,11 +408,12 @@ public class VanillaCoreTransformer {
 			"""
 				layout(std140) uniform iris_Globals {
     ivec3 CameraBlockPos;
-    vec3 CameraOffset;
-    vec2 ScreenSize;
     float GlintAlpha;
+    vec3 CameraOffset;
     float GameTime;
+    vec2 ScreenSize;
     int MenuBlurRadius;
+    int UseRgss;
 				} iris_globalInfo;
 				""");
 
@@ -539,5 +540,6 @@ public class VanillaCoreTransformer {
 			addIfNotExists(root, t, tree, "iris_UV1", Type.F32VEC2, StorageType.IN);
 			addIfNotExists(root, t, tree, "iris_UV2", Type.F32VEC2, StorageType.IN);
 		}
+
 	}
 }

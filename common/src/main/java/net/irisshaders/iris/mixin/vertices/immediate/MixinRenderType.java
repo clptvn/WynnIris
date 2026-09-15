@@ -1,8 +1,8 @@
 package net.irisshaders.iris.mixin.vertices.immediate;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.vertices.ImmediateState;
 import net.irisshaders.iris.vertices.IrisVertexFormats;
@@ -25,6 +25,8 @@ public class MixinRenderType {
 				cir.setReturnValue(IrisVertexFormats.GLYPH);
 			} else if (vf.equals(DefaultVertexFormat.ENTITY)) {
 				cir.setReturnValue(IrisVertexFormats.ENTITY);
+			} else if (vf.equals(DefaultVertexFormat.ENTITY_GLINT_SPECIAL)) {
+				cir.setReturnValue(IrisVertexFormats.ENTITY_GLINT_SPECIAL);
 			}
 		}
 	}

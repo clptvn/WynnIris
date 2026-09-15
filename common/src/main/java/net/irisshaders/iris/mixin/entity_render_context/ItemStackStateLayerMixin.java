@@ -32,7 +32,7 @@ public class ItemStackStateLayerMixin {
 	private ItemStackRenderState parentState;
 
 	@Shadow
-	private java.util.List<net.minecraft.client.resources.model.geometry.BakedQuad> quads;
+	private net.minecraft.client.resources.model.geometry.ItemQuads quads;
 
 	@Inject(method = "<init>", at = @At("TAIL"))
 	private void iris$catchParent(ItemStackRenderState itemStackRenderState, CallbackInfo ci) {
@@ -66,7 +66,7 @@ public class ItemStackStateLayerMixin {
 		int skyboxPixelA = 0, skyboxPixelR = 0, skyboxPixelG = 0, skyboxPixelB = 0;
 
 		try {
-			for (var quad : quads) {
+			for (var quad : quads.all()) {
 				var sprite = quad.materialInfo().sprite();
 				if (sprite == null) continue;
 				var contents = sprite.contents();
@@ -152,7 +152,7 @@ public class ItemStackStateLayerMixin {
 			submitNodeCollector,
 			packedLight,
 			packedOverlay,
-			quads,
+			quads.all(),
 			itemContext.getDisplayContext()
 		);
 	}

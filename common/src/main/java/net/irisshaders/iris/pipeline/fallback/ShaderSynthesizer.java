@@ -22,19 +22,20 @@ public class ShaderSynthesizer {
 		shader.append("""
 			layout(std140) uniform DynamicTransforms {
 			    mat4 ModelViewMat;
+			    mat4 TextureMat;
 			    vec4 ColorModulator;
 			    vec3 ModelOffset;
-			    mat4 TextureMat;
 			};
 			""");
 		shader.append("""
 			layout(std140) uniform Globals {
 			    ivec3 CameraBlockPos;
-			    vec3 CameraOffset;
-			    vec2 ScreenSize;
 			    float GlintAlpha;
+			    vec3 CameraOffset;
 			    float GameTime;
+			    vec2 ScreenSize;
 			    int MenuBlurRadius;
+			    int UseRgss;
 			};
 			""");
 		shader.append("in vec3 Position;\n");
@@ -481,13 +482,14 @@ public class ShaderSynthesizer {
 		if (inputs.isText() && inputs.hasTex()) {
 			shader.append("""
 				layout(std140) uniform Globals {
-				    ivec3 CameraBlockPos;
-				    vec3 CameraOffset;
-				    vec2 ScreenSize;
-				    float GlintAlpha;
-				    float GameTime;
-				    int MenuBlurRadius;
-				};
+			    ivec3 CameraBlockPos;
+			    float GlintAlpha;
+			    vec3 CameraOffset;
+			    float GameTime;
+			    vec2 ScreenSize;
+			    int MenuBlurRadius;
+			    int UseRgss;
+			};
 				""");
 			shader.append("flat in int irisW_transType;\n");
 			shader.append("in vec4 irisW_transColor;\n");

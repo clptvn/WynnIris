@@ -1,5 +1,6 @@
 package net.irisshaders.iris.gui.screen;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.irisshaders.iris.ambience.AmbienceDependency;
 import net.irisshaders.iris.ambience.AmbienceDependencyCandidate;
 import net.irisshaders.iris.ambience.AmbienceDependencyResolver;
@@ -207,7 +208,7 @@ public class AmbienceDependencySelectionScreen extends Screen {
 
 		@Override
 		public boolean mouseClicked(MouseButtonEvent event, boolean repeat) {
-			if (event.button() != 0) {
+			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
 				return false;
 			}
 			select(index);

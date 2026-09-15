@@ -1,5 +1,6 @@
 package net.irisshaders.iris.gui.screen;
 
+import com.mojang.blaze3d.Blaze3D;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.ambience.AmbienceDependency;
 import net.irisshaders.iris.ambience.AmbienceDependencyCandidate;
@@ -313,7 +314,7 @@ public class AmbiencePackScreen extends Screen {
 	}
 
 	private void openAmbiencePackFolder() {
-		CompletableFuture.runAsync(() -> Util.getPlatform().openUri(manager.getDirectory().toUri()));
+		CompletableFuture.runAsync(() -> Blaze3D.openUri(manager.getDirectory().toUri()));
 	}
 
 	private void createNewPack() {
@@ -338,7 +339,7 @@ public class AmbiencePackScreen extends Screen {
 	}
 
 	private void importPack() {
-		if (Minecraft.getInstance().getWindow().isFullscreen()) {
+		if (Minecraft.getInstance().options.fullscreen().get()) {
 			status = Component.translatable("options.iris.mustDisableFullscreen").withStyle(ChatFormatting.RED, ChatFormatting.BOLD);
 			return;
 		}
@@ -373,7 +374,7 @@ public class AmbiencePackScreen extends Screen {
 		if (packs.isEmpty()) {
 			return;
 		}
-		if (Minecraft.getInstance().getWindow().isFullscreen()) {
+		if (Minecraft.getInstance().options.fullscreen().get()) {
 			status = Component.translatable("options.iris.mustDisableFullscreen").withStyle(ChatFormatting.RED, ChatFormatting.BOLD);
 			return;
 		}

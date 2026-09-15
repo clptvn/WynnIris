@@ -1,5 +1,6 @@
 package net.irisshaders.iris.gui.element;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.irisshaders.iris.ambience.AmbienceDependencyStatus;
 import net.irisshaders.iris.ambience.AmbiencePack;
 import net.irisshaders.iris.ambience.AmbiencePackManager;
@@ -175,7 +176,7 @@ public class AmbiencePackSelectionList extends IrisObjectSelectionList<AmbienceP
 
 		@Override
 		public boolean mouseClicked(MouseButtonEvent event, boolean repeat) {
-			if (event.button() != 0 || !allowEnableAmbienceButton) {
+			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT || !allowEnableAmbienceButton) {
 				return false;
 			}
 			list.screen.setAmbienceEnabled(!IrisVideoSettings.wynncraftAmbienceEnabled);
@@ -279,7 +280,7 @@ public class AmbiencePackSelectionList extends IrisObjectSelectionList<AmbienceP
 
 		@Override
 		public boolean mouseClicked(MouseButtonEvent event, boolean repeat) {
-			if (event.button() != 0) {
+			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
 				return false;
 			}
 			return select();

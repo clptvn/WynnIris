@@ -1,5 +1,6 @@
 package net.irisshaders.iris.gui.element;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.irisshaders.iris.ambience.AmbiencePackManager;
 import net.irisshaders.iris.ambience.AmbienceProfile;
 import net.irisshaders.iris.gui.GuiUtil;
@@ -194,7 +195,7 @@ public class AmbienceProfileSelectionList extends IrisObjectSelectionList<Ambien
 
 		@Override
 		public boolean mouseClicked(MouseButtonEvent event, boolean repeat) {
-			if (event.button() != 0) {
+			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
 				return false;
 			}
 			return select();

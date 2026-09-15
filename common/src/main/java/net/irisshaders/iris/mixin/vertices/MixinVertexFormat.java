@@ -1,10 +1,10 @@
 package net.irisshaders.iris.mixin.vertices;
 
 import com.google.common.collect.ImmutableSet;
-import com.mojang.blaze3d.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormatElement;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormatElement;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.pipeline.programs.VertexFormatExtension;
@@ -29,7 +29,7 @@ public abstract class MixinVertexFormat implements VertexFormatExtension {
 	public abstract List<VertexFormatElement> getElements();
 
 	@Unique
-	private static final ImmutableSet<String> ATTRIBUTE_LIST = ImmutableSet.of("Position", "Color", "Normal", "UV0", "UV1", "UV2", "LineWidth");
+	private static final ImmutableSet<String> ATTRIBUTE_LIST = ImmutableSet.of("Position", "Color", "Normal", "UV0", "UV1", "UV2", "UV3", "LineWidth");
 
 	@Override
 	public void bindAttributesIris(boolean isFallback, int i) {

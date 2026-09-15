@@ -3,7 +3,7 @@ package net.irisshaders.iris.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import net.irisshaders.iris.Iris;
 import net.minecraft.client.Camera;
@@ -54,14 +54,8 @@ public abstract class MixinModelViewBobbing {
 	@Unique
 	private Matrix4fc bobStack;
 
-	@Shadow
-	private float spinningEffectTime;
-
-	@Shadow
-	private float spinningEffectSpeed;
-
 	@Inject(method = "renderLevel", at = @At("HEAD"))
-	private void iris$saveShadersOn(DeltaTracker deltaTracker, CallbackInfo ci) {
+	private void iris$saveShadersOn(CallbackInfo ci) {
 		areShadersOn = Iris.isPackInUseQuick();
 	}
 
@@ -95,12 +89,12 @@ public abstract class MixinModelViewBobbing {
 		return instance;
 	}
 
-	@WrapOperation(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4fc;Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lorg/joml/Vector4f;Z)V"))
-	private void iris$renderLevel(LevelRenderer instance, GraphicsResourceAllocator resourceAllocator, DeltaTracker deltaTracker, boolean renderOutline, CameraRenderState cameraState, Matrix4fc modelViewMatrix, GpuBufferSlice terrainFog, Vector4f fogColor, boolean shouldRenderSky, Operation<Void> original, @Local(name = "player") LocalPlayer player) {
+	@WrapOperation(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V"))
+	private void iris$renderLevel(LevelRenderer instance, GraphicsResourceAllocator graphicsResourceAllocator, boolean y, CameraRenderState cameraRenderState, GpuBufferSlice gpuBufferSlice, Vector4f vector4f, boolean b, boolean x, Operation<Void> original) {
 		if (areShadersOn) {
-			((Matrix4f) modelViewMatrix).mulLocal(bobStack); // need `bob * modelView` not `modelView * bob`
+			((Matrix4f) cameraRenderState.viewRotationMatrix).mulLocal(bobStack); // need `bob * modelView` not `modelView * bob`
 		}
 
-		original.call(instance, resourceAllocator, deltaTracker, renderOutline, cameraState, modelViewMatrix, terrainFog, fogColor, shouldRenderSky);
+		original.call(instance, graphicsResourceAllocator, y, cameraRenderState, gpuBufferSlice, vector4f, b, x);
 	}
 }

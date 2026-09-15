@@ -1,7 +1,7 @@
 package net.irisshaders.iris.mixin;
 
-import com.mojang.blaze3d.opengl.GlDevice;
-import com.mojang.blaze3d.systems.DeviceInfo;
+import com.mojang.renderpearl.backend.opengl.GlDevice;
+import com.mojang.renderpearl.api.device.DeviceInfo;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.vertices.ImmediateState;
 import org.lwjgl.opengl.GLCapabilities;

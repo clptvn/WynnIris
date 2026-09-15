@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import net.caffeinemc.mods.sodium.client.util.GameRendererStorage;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.mixin.GameRendererAccessor;
@@ -24,6 +25,7 @@ import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.world.InteractionHand;
@@ -37,6 +39,9 @@ import net.minecraft.world.level.GameType;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 import org.joml.Matrix4fc;
+
+import java.util.Optional;
+import java.util.OptionalDouble;
 
 public class HandRenderer {
 	public static final HandRenderer INSTANCE = new HandRenderer();
@@ -96,7 +101,8 @@ public class HandRenderer {
 	}
 
 	public void renderSolid(Matrix4fc modelMatrix, float tickDelta, Camera camera, CameraRenderState cameraState, GameRenderer gameRenderer, WorldRenderingPipeline pipeline) {
-		if (!canRender(camera, gameRenderer) || !gameRenderer.itemInHandRenderer.iris$isAnyHandSolid() || !Iris.isPackInUseQuick()) {
+		var state = gameRenderer.gameRenderState().levelRenderState.playerRenderState.firstPersonHandsAndItems;
+		if (!canRender(camera, gameRenderer) || !iris$isAnyHandSolid(state) || !Iris.isPackInUseQuick()) {
 			return;
 		}
 
@@ -117,11 +123,13 @@ public class HandRenderer {
 		RenderSystem.getModelViewStack().pushMatrix();
 		RenderSystem.getModelViewStack().set(poseStack.last().pose());
 
-		gameRenderer.itemInHandRenderer.iris$renderHandsWithCustomRenderer(this, tickDelta, new PoseStack(), this.submitNodeCollector, Minecraft.getInstance().player, Minecraft.getInstance().getEntityRenderDispatcher().getPackedLightCoords(camera.entity(), tickDelta));
-		featureRenderDispatcher.renderAllFeatures(submitNodeCollector);
-
+		gameRenderer.firstPersonHandsAndItemsRenderer.submitHandsWithItems(tickDelta, new PoseStack(), submitNodeCollector, gameRenderer.gameRenderState().levelRenderState.playerRenderState, state);
+		var frame = featureRenderDispatcher.prepareFrame(submitNodeCollector);
+		try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Terrain", Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(), Optional.empty(), Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTextureView(), OptionalDouble.empty())) {
+			featureRenderDispatcher.renderAllFeatures(renderPass, frame);
+		}
 		Profiler.get().pop();
-
+		frame.close();
 		RenderSystem.restoreProjectionMatrix();
 
 		poseStack.popPose();
@@ -133,7 +141,13 @@ public class HandRenderer {
 		ACTIVE = false;
 	}
 
+	private boolean iris$isAnyHandSolid(FirstPersonHandsAndItemsRenderState state) {
+		return !isHandTranslucent(state.mainHandItem) || !isHandTranslucent(state.offHandItem);
+	}
+
 	public void renderTranslucent(Matrix4fc modelMatrix, float tickDelta, Camera camera, CameraRenderState cameraState, GameRenderer gameRenderer, WorldRenderingPipeline pipeline) {
+		var state = gameRenderer.gameRenderState().levelRenderState.playerRenderState.firstPersonHandsAndItems;
+
 		if (!canRender(camera, gameRenderer) || !Iris.isPackInUseQuick()) {
 			bufferSource.endFrame();
 			return;
@@ -154,9 +168,12 @@ public class HandRenderer {
 		RenderSystem.getModelViewStack().pushMatrix();
 		RenderSystem.getModelViewStack().set(poseStack.last().pose());
 
-		gameRenderer.itemInHandRenderer.iris$renderHandsWithCustomRenderer(this, tickDelta, new PoseStack(), submitNodeCollector, Minecraft.getInstance().player, Minecraft.getInstance().getEntityRenderDispatcher().getPackedLightCoords(camera.entity(), tickDelta));
-		featureRenderDispatcher.renderAllFeatures(submitNodeCollector);
-
+		gameRenderer.firstPersonHandsAndItemsRenderer.submitHandsWithItems(tickDelta, new PoseStack(), submitNodeCollector, gameRenderer.gameRenderState().levelRenderState.playerRenderState, state);
+		var frame = featureRenderDispatcher.prepareFrame(submitNodeCollector);
+		try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Terrain", Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(), Optional.empty(), Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTextureView(), OptionalDouble.empty())) {
+			featureRenderDispatcher.renderAllFeatures(renderPass, frame);
+		}
+		frame.close();
 		poseStack.popPose();
 
 		Profiler.get().pop();

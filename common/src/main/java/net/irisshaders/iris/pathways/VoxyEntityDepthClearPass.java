@@ -1,12 +1,12 @@
 package net.irisshaders.iris.pathways;
 
 import com.google.common.collect.ImmutableSet;
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
 import net.irisshaders.iris.gl.program.Program;
@@ -337,7 +337,7 @@ public class VoxyEntityDepthClearPass {
 			() -> "Iris: Voxy entity/LOD-water occlusion clear",
 			Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(),
 			Optional.empty())) {
-			pass.setPipeline(COMPOSITE_PIPELINE);
+			pass.setPipeline(RenderSystem.getCompiledPipeline(COMPOSITE_PIPELINE));
 			pass.iris$setCustomPass(NO_BLEND_PASS);
 
 			program.use();

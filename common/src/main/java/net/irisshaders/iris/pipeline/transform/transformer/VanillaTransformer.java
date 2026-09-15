@@ -62,9 +62,9 @@ public class VanillaTransformer {
 		tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS, """
 			layout(std140) uniform iris_DynamicTransforms {
 			    mat4 ModelViewMat;
+			    mat4 TextureMat;
 			    vec4 ColorModulator;
 			    vec3 ModelOffset;
-			    mat4 TextureMat;
 			} iris_transforms;
 			""",
 			"""
@@ -75,11 +75,12 @@ public class VanillaTransformer {
 			"""
 				layout(std140) uniform iris_Globals {
     ivec3 CameraBlockPos;
-    vec3 CameraOffset;
-    vec2 ScreenSize;
     float GlintAlpha;
+    vec3 CameraOffset;
     float GameTime;
+    vec2 ScreenSize;
     int MenuBlurRadius;
+    int UseRgss;
 				} iris_globalInfo;
 				""");
 		if (parameters.type.glShaderType == ShaderType.VERTEX) {
@@ -176,9 +177,11 @@ public class VanillaTransformer {
 				tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
 					"in vec4 iris_Color;");
 			}
-		} else if (parameters.inputs.isGlint()) {
+		} else if (parameters.inputs.isGlint() && !parameters.inputs.hasOverlay()) {
 			// iris_ColorModulator should be applied regardless of the alpha test state.
 			root.replaceReferenceExpressions(t, "gl_Color", "vec4(iris_transforms.ColorModulator.rgb, iris_transforms.ColorModulator.a * iris_globalInfo.GlintAlpha)");
+			//root.replaceReferenceExpressions(t, "gl_Color", "iris_transforms.ColorModulator");
+
 		} else {
 			// iris_ColorModulator should be applied regardless of the alpha test state.
 			root.replaceReferenceExpressions(t, "gl_Color", "iris_transforms.ColorModulator");
@@ -207,7 +210,7 @@ public class VanillaTransformer {
 			"uniform mat4 iris_LightmapTextureMatrix;");
 
 		// TODO: More solid way to handle texture matrices
-		root.replaceExpressionMatches(t, CommonTransformer.glTextureMatrix0, "iris_transforms.TextureMat");
+		root.replaceExpressionMatches(t, CommonTransformer.glTextureMatrix0, parameters.inputs.isGlint() && parameters.inputs.hasOverlay() ? "mat4(1.0)" : "iris_transforms.TextureMat");
 		root.replaceExpressionMatches(t, CommonTransformer.glTextureMatrix1, "iris_LightmapTextureMatrix");
 
 		// TODO: Should probably add the normal matrix as a proper uniform that's

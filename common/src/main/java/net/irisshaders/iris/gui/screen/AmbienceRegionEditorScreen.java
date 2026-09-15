@@ -1,5 +1,6 @@
 package net.irisshaders.iris.gui.screen;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.ambience.AmbiencePack;
 import net.irisshaders.iris.ambience.AmbiencePackManager;
@@ -21,7 +22,6 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
@@ -183,7 +183,7 @@ public class AmbienceRegionEditorScreen extends Screen {
 		}
 		double mouseX = event.x();
 		double mouseY = event.y();
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_1 && handleSidebarClick(mouseX, mouseY)) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && handleSidebarClick(mouseX, mouseY)) {
 			return true;
 		}
 		if (mapAreaContains(mouseX, mouseY)) {
@@ -191,11 +191,11 @@ public class AmbienceRegionEditorScreen extends Screen {
 				status = Component.translatable("options.iris.wynncraftAmbienceRegionNoProfiles").withStyle(ChatFormatting.YELLOW);
 				return false;
 			}
-			if (event.button() == GLFW.GLFW_MOUSE_BUTTON_2) {
+			if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
 				panning = true;
 				return true;
 			}
-			if (event.button() != GLFW.GLFW_MOUSE_BUTTON_1) {
+			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
 				return false;
 			}
 			MapViewport viewport = viewport();
@@ -232,7 +232,7 @@ public class AmbienceRegionEditorScreen extends Screen {
 				return true;
 			}
 		}
-		if (tool == Tool.ERASE && event.button() == GLFW.GLFW_MOUSE_BUTTON_1 && mapAreaContains(mouseX, mouseY)) {
+		if (tool == Tool.ERASE && event.button() == InputConstants.MOUSE_BUTTON_LEFT && mapAreaContains(mouseX, mouseY)) {
 			return eraseAt(mouseX, mouseY);
 		}
 		return super.mouseDragged(event, dragX, dragY);
@@ -245,11 +245,11 @@ public class AmbienceRegionEditorScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_2 && panning) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && panning) {
 			panning = false;
 			return true;
 		}
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_1 && drawing) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && drawing) {
 			if (tool == Tool.BOX) {
 				finishBox();
 			}
@@ -285,18 +285,19 @@ public class AmbienceRegionEditorScreen extends Screen {
 			clearActiveDrawing();
 			return true;
 		}
-		if ((event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)
+		if ((event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER)
 			&& tool == Tool.FREEFORM && activePoints.size() >= 3) {
 			finishFreeform();
 			return true;
 		}
 		if (tool == Tool.PRIORITY && selectedRegionIndex >= 0 && selectedRegionIndex < regions.size()) {
 			int key = event.key();
-			if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_EQUAL || key == GLFW.GLFW_KEY_KP_ADD) {
+			if (key == InputConstants.KEY_UP || key == InputConstants.KEY_EQUALS || key == InputConstants.KEY_ADD) {
 				changeRegionPriority(selectedRegionIndex, 1);
 				return true;
 			}
-			if (key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_MINUS || key == GLFW.GLFW_KEY_KP_SUBTRACT) {
+			// ponytail: SDL InputConstants has no numpad-minus keycode; main-row minus and Down cover it.
+			if (key == InputConstants.KEY_DOWN || key == InputConstants.KEY_MINUS) {
 				changeRegionPriority(selectedRegionIndex, -1);
 				return true;
 			}

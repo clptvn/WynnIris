@@ -1,5 +1,9 @@
 package net.irisshaders.iris.pipeline.programs;
 
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.renderpearl.backend.opengl.GlProgram;
+import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.WorldRenderingPhase;
@@ -7,8 +11,32 @@ import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
 import net.irisshaders.iris.shaderpack.loading.ProgramId;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import org.jetbrains.annotations.Nullable;
+import java.util.Map;
+import java.util.List;
+import java.util.IdentityHashMap;
 
 public class ShaderOverrides {
+	/**
+	 * 26.3: RenderSystem.getCompiledPipelineNullable overrides (see MixinShaderManager_Overrides) are cached per
+	 * vanilla compiled pipeline and Iris GlProgram. Keyed by owning pipeline so ambience pack switches, which
+	 * destroy and recreate pipelines, don't accumulate entries for dead programs.
+	 */
+	private static final Map<IrisRenderingPipeline, Map<CompiledRenderPipeline, Map<GlProgram, Map<List<VertexFormat>, FrontendRenderPipeline>>>> OVERRIDE_CACHE = new IdentityHashMap<>();
+
+	public static Map<CompiledRenderPipeline, Map<GlProgram, Map<List<VertexFormat>, FrontendRenderPipeline>>> overridesFor(IrisRenderingPipeline pipeline) {
+		return OVERRIDE_CACHE.computeIfAbsent(pipeline, p -> new IdentityHashMap<>());
+	}
+
+	/**
+	 * Drops the cached overrides of a pipeline being destroyed.
+	 * ponytail: references only; the replacement GlRenderPipelines are not closed because
+	 * GlRenderPipeline.close() also closes the shared GlProgram. Leaks one small VAO per overridden
+	 * pipeline per pack switch; add a VertexArray accessor if that ever matters.
+	 */
+	public static void evictOverrides(IrisRenderingPipeline pipeline) {
+		OVERRIDE_CACHE.remove(pipeline);
+	}
+
 	@Nullable
 	public static ProgramId detectProgramId(IrisRenderingPipeline pipeline) {
 		if (pipeline == null) return null;

@@ -341,7 +341,7 @@ public final class WynncraftMountArmorOverlay {
 		state.yRot = 180.0F;
 		state.animationPos = 0.0F;
 		submitNodeCollector.submitModel(modelBase, state, poseStack, renderType, packedLight,
-			OverlayTexture.NO_OVERLAY, color, null);
+			OverlayTexture.NO_OVERLAY, color);
 		poseStack.popPose();
 	}
 
@@ -374,7 +374,7 @@ public final class WynncraftMountArmorOverlay {
 
 		poseStack.pushPose();
 		poseStack.translate(0.5F, HEAD_COSMETIC_UP_OFFSET, 0.5F);
-		poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
+		poseStack.rotateDegrees(Axis.YP, 180.0F);
 		poseStack.scale(0.625F, 0.625F, 0.625F);
 		boolean previousSubmittingHeadCosmetic = submittingHeadCosmetic;
 		submittingHeadCosmetic = true;

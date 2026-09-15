@@ -2,7 +2,7 @@ package net.irisshaders.iris.mixin.entity_render_context;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.irisshaders.iris.layer.OuterWrappedRenderType;
 import net.irisshaders.iris.layer.WynncraftVfxRenderStateShard;
@@ -20,14 +20,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Routes Wynncraft VFX (translucency-signal tinted item quads) to an isolated render type so the
  * Photon fallback translucency path can shade them separately.
  * <p>
- * 26.2: item quads are built by {@code ItemFeatureRenderer.prepareSubmit(Submit, boolean)}; the
+ * 26.2+: item quads are built by {@code ItemFeatureRenderer.prepareSubmit(Submit)} (26.3 dropped the foil flag); the
  * render type is per quad ({@code BakedQuad.MaterialInfo.itemRenderType()}) and every quad fetches
  * its builder through {@code getVertexBuilder(RenderType)}, which is wrapped below.
  */
 @Mixin(ItemFeatureRenderer.class)
 public class MixinItemFeatureRenderer_VfxTranslucency {
 	@Inject(method = "prepareSubmit", at = @At("HEAD"))
-	private void iris$beginWynncraftVfxTintLayer(ItemFeatureRenderer.Submit submit, boolean foil, CallbackInfo ci) {
+	private void iris$beginWynncraftVfxTintLayer(ItemFeatureRenderer.Submit submit, CallbackInfo ci) {
 		if (!ImmediateState.captureItemEntityBatches
 			|| !ImmediateState.capturePhotonTranslucentVfxPipelines
 			|| !iris$hasTranslucencyTint(submit.tintLayers())) {
@@ -41,7 +41,7 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 	}
 
 	@Inject(method = "prepareSubmit", at = @At("RETURN"))
-	private void iris$endWynncraftVfxTintLayer(ItemFeatureRenderer.Submit submit, boolean foil, CallbackInfo ci) {
+	private void iris$endWynncraftVfxTintLayer(ItemFeatureRenderer.Submit submit, CallbackInfo ci) {
 		if (ImmediateState.shouldForceCurrentItemLayerWynnSignal(iris$findVfxCandidatePipeline(submit))) {
 			ImmediateState.endForcedWynncraftItemLayerSignal();
 		}

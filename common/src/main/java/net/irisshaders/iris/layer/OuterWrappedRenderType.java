@@ -1,14 +1,13 @@
 package net.irisshaders.iris.layer;
 
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.irisshaders.iris.mixin.rendertype.RenderTypeAccessor;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.rendertype.OutputTarget;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -44,6 +43,11 @@ public class OuterWrappedRenderType extends RenderType {
 	@Override
 	public boolean hasBlending() {
 		return wrapped.hasBlending();
+	}
+
+	@Override
+	public boolean forceSolidModelPhase() {
+		return wrapped.forceSolidModelPhase();
 	}
 
 	@Override
@@ -101,11 +105,6 @@ public class OuterWrappedRenderType extends RenderType {
 	@Override
 	public PrimitiveTopology primitiveTopology() {
 		return wrapped.primitiveTopology();
-	}
-
-	@Override
-	public OutputTarget outputTarget() {
-		return wrapped.outputTarget();
 	}
 
 	@Override

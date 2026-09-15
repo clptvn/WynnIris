@@ -20,7 +20,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.TextColor;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.Optional;
 
@@ -169,14 +168,14 @@ public abstract class BaseOptionElementWidget<T extends OptionMenuElement> exten
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean bl2) {
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_1 || event.button() == GLFW.GLFW_MOUSE_BUTTON_2) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT || event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
 			boolean refresh = false;
 
 			if (Minecraft.getInstance().hasShiftDown()) {
 				refresh = applyOriginalValue();
 			}
 			if (!refresh) {
-				if (event.button() == GLFW.GLFW_MOUSE_BUTTON_1) {
+				if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 					refresh = applyNextValue();
 				} else {
 					refresh = applyPreviousValue();

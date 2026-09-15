@@ -1,11 +1,11 @@
 package net.irisshaders.iris.mixin.vertices;
 
-import com.mojang.blaze3d.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
 import net.irisshaders.iris.vertices.BlockSensitiveBufferBuilder;
@@ -39,17 +39,11 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 	@Unique
 	private static final int IRIS$UNKNOWN_OFFSET = -1;
 	@Unique
-	private static final int IRIS$NORMAL_SEMANTIC_ID = 5;
-	@Unique
-	private static final int IRIS$NORMAL_MASK = 1 << IRIS$NORMAL_SEMANTIC_ID;
-	@Unique
 	private final BufferBuilderPolygonView polygon = new BufferBuilderPolygonView();
 	@Unique
 	private final Vector3f normal = new Vector3f();
 	@Unique
 	private final long[] vertexOffsets = new long[4];
-	@Shadow
-	private int elementsToFill;
 	@Unique
 	private boolean skipEndVertexOnce;
 	@Shadow
@@ -103,7 +97,7 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 	@Shadow
 	public abstract VertexConsumer setNormal(float f, float g, float h);
 
-	@ModifyVariable(method = "<init>", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/VertexFormat;contains(Ljava/lang/String;)Z"), argsOnly = true)
+	@ModifyVariable(method = "<init>", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/vertex/VertexFormat;contains(Ljava/lang/String;)Z"), argsOnly = true)
 	private VertexFormat iris$extendFormat(VertexFormat format) {
 		injectNormalAndUV1 = false;
 
@@ -117,6 +111,9 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 		} else if (format.equals(DefaultVertexFormat.ENTITY) || format.equals(IrisVertexFormats.ENTITY)) {
 			extending = true;
 			return IrisVertexFormats.ENTITY;
+		} else if (format.equals(DefaultVertexFormat.ENTITY_GLINT_SPECIAL) || format.equals(IrisVertexFormats.ENTITY_GLINT_SPECIAL)) {
+			extending = true;
+			return IrisVertexFormats.ENTITY_GLINT_SPECIAL;
 		} else if (format.equals(DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR) || format.equals(IrisVertexFormats.GLYPH)) {
 			extending = true;
 			injectNormalAndUV1 = true;
@@ -181,7 +178,7 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 			return;
 		}
 
-		if (injectNormalAndUV1 && (this.elementsToFill & IRIS$NORMAL_MASK) != 0) {
+		if (injectNormalAndUV1) {
 			this.setNormal(0, 1, 0);
 		}
 

@@ -1,5 +1,6 @@
 package net.irisshaders.iris.gui.element;
 
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.gui.GuiUtil;
@@ -25,9 +26,9 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.FileSystems;
 import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchEvent;
@@ -56,10 +57,10 @@ public class ShaderPackSelectionList extends IrisObjectSelectionList<ShaderPackS
 		this.topButtonRow = new TopButtonRowEntry(this, Iris.getIrisConfig().areShadersEnabled());
 		this.downloadButton = new PinnedEntry(Component.literal("Download Shaders"), () -> this.minecraft.gui.setScreen(new ConfirmLinkScreen(bl -> {
 			if (bl) {
-				Util.getPlatform().openUri("https://modrinth.com/shaders");
+				Blaze3D.openUri(URI.create("https://modrinth.com/shaders"));
 			}
 			this.minecraft.gui.setScreen(this.screen);
-		}, "https://modrinth.com/shaders", true)), this);
+		}, URI.create("https://modrinth.com/shaders"), true)), this);
 		try {
 			watcher1 = FileSystems.getDefault().newWatchService();
 			key1 = Iris.getShaderpacksDirectory().register(watcher1,
@@ -590,7 +591,7 @@ public class ShaderPackSelectionList extends IrisObjectSelectionList<ShaderPackS
 		@Override
 		public boolean mouseClicked(MouseButtonEvent event, boolean repeat) {
 			// Only do anything on left-click
-			if (event.button() != 0) {
+			if (event.button() != 1) {
 				return false;
 			}
 

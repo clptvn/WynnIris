@@ -32,7 +32,8 @@ public class SodiumCoreTransformer {
 		root.replaceReferenceExpressions(t, "projectionMatrix", "iris_undoRevZ(u_ProjectionMatrix)");
 		root.rename("projectionMatrixInverse", "iris_ProjMatInverse");
 		root.rename("normalMatrix", "iris_NormalMat");
-		root.rename("chunkOffset", "u_RegionOffset");
+		root.replaceReferenceExpressions(t, "chunkOffset", "iris_RegionOffset");
+		root.replaceReferenceExpressions(t, "u_RegionOffset", "iris_RegionOffset");
 		if (parameters.type == PatchShaderType.VERTEX) {
 			boolean needsNormal = root.identifierIndex.has("vaNormal") || root.identifierIndex.has("at_tangent");
 			// _draw_translation replaced with Chunks[_draw_id].offset.xyz
