@@ -441,6 +441,8 @@ public class VanillaCoreTransformer {
 		CommonTransformer.upgradeStorageQualifiers(t, tree, root, parameters);
 
 		if (parameters.type == PatchShaderType.VERTEX) {
+			CommonTransformer.patchIntegerAttribute(t, tree, root, "mc_Entity", "iris_Entity", parameters.inputs.getEntityComponents());
+
 			// Redirect position/UV to mutable intermediates when EntityPatcher has injected
 			// the player emote function (irisw_pos/irisw_uv0 hold decoded emote positions).
 			// Use replaceReferenceExpressions (not rename) for the emote path to avoid

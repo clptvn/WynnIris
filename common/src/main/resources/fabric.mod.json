@@ -29,7 +29,6 @@
   "mixins": [
     "mixins.iris.json",
     "mixins.iris.fabric.json",
-    "mixins.iris.fantastic.json",
     "mixins.iris.vertexformat.json",
     "mixins.iris.bettermipmaps.json",
     "mixins.iris.compat.sodium.json",
@@ -41,7 +40,7 @@
     "fabricloader": ">=0.12.3",
 
     "sodium": [
-      "0.8.x"
+      "0.9.x"
     ]
   },
   "breaks": {
@@ -55,7 +54,7 @@
     "optifabric": "*",
     "worldeditcui": "<1.18.1",
     "physicsmod": "<=3.0.13",
-    "distanthorizons": "<=2.1.99",
+    "distanthorizons": "<=3.2.0",
     "immersive_portals": "<=1.4.2"
   },
   "custom": {
@@ -69,11 +68,12 @@
       ]
     },
     "loom:injected_interfaces": {
-      "net/minecraft/class_276": ["net/irisshaders/iris/mixinterface/RenderTargetInterface"],
+      "com/mojang/blaze3d/pipeline/RenderTarget": ["net/irisshaders/iris/mixinterface/RenderTargetInterface"],
       "com/mojang/blaze3d/textures/GpuTexture": ["net/irisshaders/iris/mixinterface/GpuTextureInterface"],
+      "com/mojang/blaze3d/systems/RenderPassBackend": ["net/irisshaders/iris/mixinterface/RenderPassInterface"],
       "com/mojang/blaze3d/systems/RenderPass": ["net/irisshaders/iris/mixinterface/RenderPassInterface"],
-      "net/minecraft/class_1921": ["net/irisshaders/iris/mixinterface/RenderTypeInterface"],
-      "net/minecraft/class_759": ["net/irisshaders/iris/mixinterface/ItemInHandInterface"]
+      "net/minecraft/client/renderer/rendertype/RenderType": ["net/irisshaders/iris/mixinterface/RenderTypeInterface"],
+      "net/minecraft/client/renderer/ItemInHandRenderer": ["net/irisshaders/iris/mixinterface/ItemInHandInterface"]
     }
   }
 }

@@ -73,7 +73,7 @@ public class SodiumPrograms {
 			}
 
 			AlphaTest alphaTest = getAlphaTest(pass, source);
-			Map<PatchShaderType, String> transformed = transformShaders(source, alphaTest, programSet);
+			Map<PatchShaderType, String> transformed = transformShaders(source, alphaTest, programSet, pass == Pass.SHADOW || pass == Pass.SHADOW_CUTOUT || pass == Pass.SHADOW_TRANS);
 			GlProgram<ChunkShaderInterface> shader = createShader(pipeline, pass, source, alphaTest, customUniforms, flipState, createGlShaders(pass.name().toLowerCase(Locale.ROOT), transformed));
 			shaders.put(pass, shader);
 		}
@@ -90,7 +90,7 @@ public class SodiumPrograms {
 			pass == Pass.TRANSLUCENT ? AlphaTests.NON_ZERO_ALPHA : (pass == Pass.TERRAIN_CUTOUT || pass == Pass.SHADOW_CUTOUT ? AlphaTests.HALF_ALPHA : AlphaTest.ALWAYS));
 	}
 
-	private Map<PatchShaderType, String> transformShaders(ProgramSource source, AlphaTest alphaTest, ProgramSet programSet) {
+	private Map<PatchShaderType, String> transformShaders(ProgramSource source, AlphaTest alphaTest, ProgramSet programSet, boolean shadow) {
 		Map<PatchShaderType, String> transformed = TransformPatcher.patchSodium(
 			source.getName(),
 			source.getVertexSource().orElse(null),
@@ -99,7 +99,7 @@ public class SodiumPrograms {
 			source.getTessEvalSource().orElse(null),
 			source.getFragmentSource().orElse(null),
 			alphaTest,
-			programSet.getPackDirectives().getTextureMap());
+			programSet.getPackDirectives().getTextureMap(), shadow);
 
 		ShaderPrinter.printProgram("sodium_" + source.getName()).addSources(transformed).print();
 

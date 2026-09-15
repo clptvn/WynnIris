@@ -6,8 +6,7 @@
   "compatibilityLevel": "JAVA_8",
   "client": [
     "MixinFluidRendererImpl",
-    "MixinParticleEngine",
-    "MixinLevelRenderer"
+    "MixinRenderTypes"
   ],
   "injectors": {
     "defaultRequire": 1

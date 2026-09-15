@@ -55,6 +55,7 @@ public class StandardMacros {
 		define(standardDefines, getVendor());
 		define(standardDefines, getRenderer());
 		define(standardDefines, "IS_IRIS");
+		define(standardDefines, "IRIS_REQUIRES_SEPARATE_ENTITY_DRAWS");
 		define(standardDefines, "MAX_COLOR_BUFFERS", String.valueOf(IrisLimits.MAX_COLOR_BUFFERS));
 		define(standardDefines, "IRIS_HAS_TRANSLUCENCY_SORTING");
 		define(standardDefines, "IRIS_TAG_SUPPORT", "2");
@@ -62,6 +63,7 @@ public class StandardMacros {
 
 		if (IrisPlatformHelpers.getInstance().isModLoaded("distanthorizons") && DHCompat.hasRenderingEnabled()) {
 			define(standardDefines, "DISTANT_HORIZONS");
+			define(standardDefines, "DISTANT_HORIZONS_TEXTURES");
 		}
 
 		if (IrisPlatformHelpers.getInstance().isModLoaded("continuity")) {
@@ -133,16 +135,9 @@ public class StandardMacros {
 		}
 		String formattedVersion = formatVersionString(version);
 		if (formattedVersion == null) {
-			Iris.logger.error("Could not parse game version \"" + version + "\"");
+			throw new IllegalStateException("Could not parse game version \"" + version + "\"");
 		} else {
 			return formattedVersion;
-		}
-		String backupVersion = Iris.getBackupVersionNumber();
-		String formattedBackupVersion = formatVersionString(backupVersion);
-		if (formattedBackupVersion == null) {
-			throw new IllegalArgumentException("Could not parse backup game version \"" + version + "\"");
-		} else {
-			return formattedBackupVersion;
 		}
 	}
 

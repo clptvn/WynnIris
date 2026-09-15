@@ -11,6 +11,7 @@
     "EnumOptionBuilderImplAccessor",
     "IntegerOptionBuilderImplAccessor",
     "MixinSodiumOptions",
+    "MixinArenaAggregator",
     "MixinBlockRenderer",
     "MixinChunkVertexConsumer",
     "MixinChunkMeshBuildTask",
@@ -25,7 +26,8 @@
     "MixinRenderSectionManagerShadow",
     "MixinShaderChunkRenderer",
     "MixinSodiumGameOptions",
-    "MixinSodiumWorldRenderer"
+    "MixinSodiumWorldRenderer",
+    "MixinUniformData"
   ],
   "injectors": {
     "defaultRequire": 1

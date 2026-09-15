@@ -3,11 +3,8 @@ package net.irisshaders.iris.mixin.vertices.block_rendering;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.irisshaders.iris.gui.option.IrisVideoSettings;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
-import net.minecraft.client.renderer.block.model.BakedQuad;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 
 import java.util.Arrays;
 
@@ -25,35 +22,4 @@ import java.util.Arrays;
 @Mixin(value = BufferBuilder.class, priority = 1001)
 public abstract class MixinBufferBuilder_SeparateAo implements VertexConsumer {
 
-	@Unique
-	private static long iris$lastSignalLog = 0;
-
-	@Override
-	public void putBulkData(PoseStack.Pose matrixEntry, BakedQuad quad, float[] brightnesses, float red, float green,
-							float blue, float alpha, int[] lights, int overlay) {
-		// DEBUG: Log tint colors that could trigger WynnIris glint signal detection
-		if (net.irisshaders.iris.gui.option.IrisVideoSettings.wynncraftDebugLogging && green > 0.99f && blue < 0.05f) {
-			int rInt = Math.round(red * 255);
-			String key = "glint-signal-" + rInt;
-			if (net.irisshaders.iris.gui.option.WynncraftDebugLog.shouldLog(key)) {
-				int gInt = Math.round(green * 255);
-				int bInt = Math.round(blue * 255);
-				int aInt = Math.round(alpha * 255);
-				String spriteName = quad.sprite() != null ? quad.sprite().contents().name().toString() : "null";
-				net.irisshaders.iris.gui.option.WynncraftDebugLog.info(key,
-					"[WynnIris GLINT-DEBUG] tint RGBA=({},{},{},{}) raw=({},{},{},{}) tintIdx={} sprite={}",
-					rInt, gInt, bInt, aInt, red, green, blue, alpha, quad.tintIndex(), spriteName);
-			}
-		}
-
-		if (WorldRenderingSettings.INSTANCE.shouldUseSeparateAo()) {
-			float[] brightnesses1 = brightnesses;
-			int brightnessIndex = 0;
-
-			brightnesses = new float[brightnesses.length];
-			Arrays.fill(brightnesses, 1.0f);
-		}
-
-		VertexConsumer.super.putBulkData(matrixEntry, quad, brightnesses, red, green, blue, alpha, lights, overlay);
-	}
 }
