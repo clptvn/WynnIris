@@ -2004,14 +2004,18 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			wynncraftTransitionRenderer = null;
 		}
 		destroyAmbiencePreviousFrameResources();
-		// Clear fog override on pipeline destroy (prevents cross-world ghosting)
-		skyboxFogColor = null;
-		skyboxFogBlendFactor = 0.0f;
-		displayedSkyboxId = 0;
-		skyboxFadeOpacity = 0.0f;
-		recentSkyboxId = 0;
-		recentSkyboxExpiryMs = 0;
-		lastSkyboxFrameMs = 0;
+		// Clear fog override on pipeline destroy (prevents cross-world ghosting). These are process-wide, so
+		// only the active pipeline may reset them: destroying a cached, inactive ambience profile context must
+		// not blank the skybox the active pipeline is showing.
+		if (Iris.getPipelineManager().getPipelineNullable() == this) {
+			skyboxFogColor = null;
+			skyboxFogBlendFactor = 0.0f;
+			displayedSkyboxId = 0;
+			skyboxFadeOpacity = 0.0f;
+			recentSkyboxId = 0;
+			recentSkyboxExpiryMs = 0;
+			lastSkyboxFrameMs = 0;
+		}
 
 		GlStateManager._glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, 0);
 		GlStateManager._glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, 0);

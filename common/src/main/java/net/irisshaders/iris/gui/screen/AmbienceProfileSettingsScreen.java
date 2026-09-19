@@ -289,7 +289,7 @@ public class AmbienceProfileSettingsScreen extends Screen implements ShaderPackO
 			Map<String, String> options = resolved.get().profile().options == null ? Map.of() : resolved.get().profile().options;
 			loadedShaderPack = Iris.loadShaderPackForOptionEditing(resolved.get().resolvedShaderPack(), options);
 			navigation = new NavigationController(loadedShaderPack.pack().getMenuContainer());
-			optionList = new ShaderPackOptionList(this, navigation, loadedShaderPack.pack(), this.minecraft, this.width, this.height, 32, this.height - 58, 0, this.width);
+			optionList = new ShaderPackOptionList(this, navigation, loadedShaderPack.pack(), this.minecraft, this.width, this.height, 32, this.height - 67, 0, this.width);
 			navigation.setActiveOptionList(optionList);
 			optionList.rebuild();
 			layoutWidgets();

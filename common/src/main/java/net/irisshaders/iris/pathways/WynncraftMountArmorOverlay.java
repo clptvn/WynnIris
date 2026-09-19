@@ -61,7 +61,15 @@ public final class WynncraftMountArmorOverlay {
 	private static final Map<Integer, Integer> RENDERED_ARMOR_SIGNAL_CACHE = new HashMap<>();
 	private static final int MAX_RENDERED_ARMOR_SIGNAL_CACHE = 128;
 	private static int seenTextureReloadCount = -1;
-	private static long textureSequence;
+	// Two alternating ids per layer: RenderTypes.entityTranslucent(id) is memoized forever, so a fresh id per
+	// rebuild would leak one RenderType per texture rebuild. Alternating keeps the previous rebuild's id distinct
+	// (its texture is released after the new one is registered) while bounding the memo to two entries per layer.
+	private static final java.util.Map<String, Integer> layerIdParity = new java.util.HashMap<>();
+
+	private static Identifier iris$nextLayerId(String key) {
+		int parity = layerIdParity.merge(key, 1, Integer::sum) & 1;
+		return Identifier.fromNamespaceAndPath("iris", "dynamic/wynn_mount_armor/" + key + "_" + parity);
+	}
 	private static ArmorSnapshot lastKnownArmor;
 	private static boolean submittingHeadCosmetic;
 	// 26.1: SpecialModelRenderer.submit no longer receives the ItemDisplayContext, so
@@ -947,7 +955,7 @@ public final class WynncraftMountArmorOverlay {
 
 	private static ArmorTextureLayer iris$registerArmorTexture(Minecraft minecraft, String layer, NativeImage image, int effectId, int overlayAlpha) {
 		NativeImage sourceCopy = iris$isDynamicBaseEffect(effectId) && !iris$usesShaderOverlayEffect(effectId) ? iris$copyImage(image) : null;
-		Identifier id = Identifier.fromNamespaceAndPath("iris", "dynamic/wynn_mount_armor/" + layer + "_" + textureSequence++);
+		Identifier id = iris$nextLayerId(layer);
 		DynamicTexture texture = new DynamicTexture(() -> "wynn_mount_armor_" + layer, image);
 		minecraft.getTextureManager().register(id, texture);
 		texture.upload();
@@ -984,7 +992,7 @@ public final class WynncraftMountArmorOverlay {
 		NativeImage sourceCopy = iris$copyImage(source);
 		NativeImage image = new NativeImage(source.getWidth(), source.getHeight(), true);
 		image.fillRect(0, 0, image.getWidth(), image.getHeight(), 0);
-		Identifier id = Identifier.fromNamespaceAndPath("iris", "dynamic/wynn_mount_armor/" + layer + "_glint_" + textureSequence++);
+		Identifier id = iris$nextLayerId(layer + "_glint");
 		DynamicTexture texture = new DynamicTexture(() -> "wynn_mount_armor_" + layer + "_glint", image);
 		minecraft.getTextureManager().register(id, texture);
 		texture.upload();
