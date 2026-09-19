@@ -79,6 +79,10 @@ public abstract class MixinShaderManager_Overrides {
 		WorldRenderingPipeline pipeline = Iris.getPipelineManager().getPipelineNullable();
 
 		if (pipeline instanceof IrisRenderingPipeline irisPipeline && irisPipeline.shouldOverrideShaders() && !ImmediateState.bypass) {
+			if (cir.getReturnValue() == null) {
+				// getCompiledPipelineNullable: the vanilla/mod pipeline failed to compile; leave the null for the caller.
+				return;
+			}
 			RenderPipeline newProgram = renderPipeline;
 
 			GlProgram program = iris$override(irisPipeline, newProgram);

@@ -269,7 +269,10 @@ public enum ShaderKey {
 	}
 
 	public boolean isText() {
-		return this.name().contains("TEXT");
+		// "TEXT" alone also matches TEXTURED / SKY_TEXTURED(_COLOR) (particles, sun, moon), which would
+		// receive the Wynncraft text-only injections and, for the fallback synthesizer, a Color reference
+		// that POSITION_TEX programs cannot compile.
+		return this.name().contains("TEXT") && !this.name().contains("TEXTURED");
 	}
 
 	enum LightingModel {

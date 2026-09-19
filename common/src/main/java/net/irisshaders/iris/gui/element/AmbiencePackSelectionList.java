@@ -58,12 +58,12 @@ public class AmbiencePackSelectionList extends IrisObjectSelectionList<AmbienceP
 		for (int i = 0; i < packs.size(); i++) {
 			AmbiencePackManager.LoadedAmbiencePack loaded = packs.get(i);
 			AmbiencePackEntry entry = new AmbiencePackEntry(this.children().size(), this, loaded, i);
+			addEntry(entry);
 			if (loaded.pack().id.equals(IrisVideoSettings.wynncraftSelectedAmbiencePack)) {
 				setSelected(entry);
 				setFocused(entry);
 				centerScrollOn(entry);
 			}
-			addEntry(entry);
 		}
 
 	}

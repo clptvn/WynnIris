@@ -357,7 +357,9 @@ public class ShaderSynthesizer {
 			        if (irisW_transType > 0) {
 			            const vec2 irisW_c2[4] = vec2[4](vec2(0.0,0.0), vec2(0.0,1.0), vec2(1.0,1.0), vec2(1.0,0.0));
 			            vec2 irisW_screen = irisW_c2[gl_VertexID % 4];
-			            gl_Position = vec4((irisW_screen * 2.0 - 1.0) * vec2(1.0, -1.0), -1.0, 1.0);
+			            // 26.2+ reverse-Z: synthesized programs get no DepthTransformer remap, so the
+			            // nearest clip depth is +1 here (the pack path emits -1 and is remapped).
+			            gl_Position = vec4((irisW_screen * 2.0 - 1.0) * vec2(1.0, -1.0), 1.0, 1.0);
 			        }
 			    }
 			""");

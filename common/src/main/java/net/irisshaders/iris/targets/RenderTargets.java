@@ -229,6 +229,32 @@ public class RenderTargets {
 		return targets[index];
 	}
 
+	/**
+	 * Pooled color targets are shared between ambience profiles and resized in place by whichever profile
+	 * acquired them last, while each profile's RenderTargets only tracks the window size. On reactivation,
+	 * re-acquire every target whose pooled texture no longer has the size this profile expects.
+	 */
+	public void resyncPooledTargetSizes() {
+		if (ambiencePool == null) {
+			return;
+		}
+		boolean changed = false;
+		for (int i = 0; i < targets.length; i++) {
+			if (targets[i] == null) {
+				continue;
+			}
+			Vector2i expected = packDirectives.getTextureScaleOverride(i, cachedWidth, cachedHeight);
+			if (!ambiencePool.mainColorTargetHasSize(i, targets[i].getInternalFormat(), targets[i].getInternalFormat().getPixelFormat(), expected.x, expected.y)) {
+				create(i);
+				changed = true;
+			}
+		}
+		if (changed) {
+			refreshDepthCopyFramebufferColorAttachments();
+			fullClearRequired = true;
+		}
+	}
+
 	private void create(int index) {
 		PackRenderTargetDirectives.RenderTargetSettings settings = targetSettingsMap.get(index);
 		Vector2i dimensions = packDirectives.getTextureScaleOverride(index, cachedWidth, cachedHeight);

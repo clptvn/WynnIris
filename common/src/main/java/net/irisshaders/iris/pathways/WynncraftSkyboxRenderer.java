@@ -73,6 +73,12 @@ public class WynncraftSkyboxRenderer {
 		uniform sampler2D ColorTex;
 		uniform sampler2D DhDepthTex;
 		uniform sampler2D VoxyDepthTex;
+		// 26.2+: Minecraft depth buffers are reverse-Z (near = 1, far/sky = 0). Iris only undoes that
+		// inside shader-pack GLSL (DepthTransformer), so this hand-built pass flips every raw depth read
+		// back to conventional depth (near = 0, sky = 1). InvProjMat is the undoRevZ'd projection that
+		// Iris captures, so the depth*2-1 reconstruction below stays valid. DH/Voxy depth is treated the
+		// same way, matching DepthTransformer's list of inverted depth samplers.
+		float irisW_depth(sampler2D depthSampler, vec2 coord) { return 1.0 - texture(depthSampler, coord).r; }
 		uniform mat4 InvProjMat;
 		uniform mat4 InvViewMat;
 		uniform float GameTime;
@@ -464,7 +470,7 @@ public class WynncraftSkyboxRenderer {
 		        return;
 		    }
 
-		    float depth = texture(DepthTex, uv).r;
+		    float depth = irisW_depth(DepthTex, uv);
 		    vec4 existing = texture(ColorTex, uv);
 
 		    // Sky classifier — vanilla MC clear depth. DH and Voxy LOD terrain live in
@@ -473,10 +479,10 @@ public class WynncraftSkyboxRenderer {
 		    // active LOD provider agrees.
 		    bool isSky = (depth > 0.999999);
 		    if (HasDH && isSky) {
-		        isSky = (texture(DhDepthTex, uv).r > 0.999999);
+		        isSky = (irisW_depth(DhDepthTex, uv) > 0.999999);
 		    }
 		    if (HasVoxy && isSky) {
-		        isSky = (texture(VoxyDepthTex, uv).r > 0.999999);
+		        isSky = (irisW_depth(VoxyDepthTex, uv) > 0.999999);
 		    }
 
 		    // Reconstruct view-space position and world direction once — needed by both modes.
@@ -500,23 +506,23 @@ public class WynncraftSkyboxRenderer {
 		        // Edge dilation — hide shader-pack-sky bleed at block edges. A non-sky
 		        // pixel with any sky neighbor gets partial skybox blend.
 		        vec2 texelSize = 1.0 / vec2(textureSize(DepthTex, 0));
-		        float dL = texture(DepthTex, uv + vec2(-texelSize.x, 0)).r;
-		        float dR = texture(DepthTex, uv + vec2( texelSize.x, 0)).r;
-		        float dU = texture(DepthTex, uv + vec2(0,  texelSize.y)).r;
-		        float dD = texture(DepthTex, uv + vec2(0, -texelSize.y)).r;
+		        float dL = irisW_depth(DepthTex, uv + vec2(-texelSize.x, 0));
+		        float dR = irisW_depth(DepthTex, uv + vec2( texelSize.x, 0));
+		        float dU = irisW_depth(DepthTex, uv + vec2(0,  texelSize.y));
+		        float dD = irisW_depth(DepthTex, uv + vec2(0, -texelSize.y));
 		        if (HasDH) {
-		            float dhL = texture(DhDepthTex, uv + vec2(-texelSize.x, 0)).r;
-		            float dhR = texture(DhDepthTex, uv + vec2( texelSize.x, 0)).r;
-		            float dhU = texture(DhDepthTex, uv + vec2(0,  texelSize.y)).r;
-		            float dhD = texture(DhDepthTex, uv + vec2(0, -texelSize.y)).r;
+		            float dhL = irisW_depth(DhDepthTex, uv + vec2(-texelSize.x, 0));
+		            float dhR = irisW_depth(DhDepthTex, uv + vec2( texelSize.x, 0));
+		            float dhU = irisW_depth(DhDepthTex, uv + vec2(0,  texelSize.y));
+		            float dhD = irisW_depth(DhDepthTex, uv + vec2(0, -texelSize.y));
 		            dL = min(dL, dhL); dR = min(dR, dhR);
 		            dU = min(dU, dhU); dD = min(dD, dhD);
 		        }
 		        if (HasVoxy) {
-		            float vxL = texture(VoxyDepthTex, uv + vec2(-texelSize.x, 0)).r;
-		            float vxR = texture(VoxyDepthTex, uv + vec2( texelSize.x, 0)).r;
-		            float vxU = texture(VoxyDepthTex, uv + vec2(0,  texelSize.y)).r;
-		            float vxD = texture(VoxyDepthTex, uv + vec2(0, -texelSize.y)).r;
+		            float vxL = irisW_depth(VoxyDepthTex, uv + vec2(-texelSize.x, 0));
+		            float vxR = irisW_depth(VoxyDepthTex, uv + vec2( texelSize.x, 0));
+		            float vxU = irisW_depth(VoxyDepthTex, uv + vec2(0,  texelSize.y));
+		            float vxD = irisW_depth(VoxyDepthTex, uv + vec2(0, -texelSize.y));
 		            dL = min(dL, vxL); dR = min(dR, vxR);
 		            dU = min(dU, vxU); dD = min(dD, vxD);
 		        }

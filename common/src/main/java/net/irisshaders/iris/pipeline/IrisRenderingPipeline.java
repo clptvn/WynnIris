@@ -723,6 +723,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		}
 
 		runSetupComputesOnNextFrame = true;
+		renderTargets.resyncPooledTargetSizes();
 		// A cache-hit reactivation reuses a cached pipeline whose DH framebuffer may have been left with a
 		// stale/clobbered depth attachment. Force DH to re-bind its own depth next frame even if DH's
 		// depth-texture id is unchanged (otherwise reconnectDHTextures' storedDepthTex guard would skip it).

@@ -1606,7 +1606,7 @@ public class Iris {
 		});
 	}
 
-	private static void clearInactiveTransientShaderPackContexts() {
+	public static void clearInactiveTransientShaderPackContexts() {
 		Set<PipelineManager> destroyedPipelineManagers = new HashSet<>();
 		Set<FileSystem> closedFileSystems = new HashSet<>();
 

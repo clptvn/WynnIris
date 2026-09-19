@@ -278,12 +278,15 @@ public class VoxyEntityDepthClearPass {
 			    // Voxy starts its translucent framebuffer as a BLIT of the opaque
 			    // framebuffer's depth, then overwrites where LOD water is drawn.
 			    // So water-present at this pixel iff trans depth < opaque depth.
-			    float voxyTransZ = texture(VoxyTransDepth, uv).r;
-			    float voxyOpaqueZ = texture(VoxyOpaqueDepth, uv).r;
+			    // 26.2+: depth textures are reverse-Z; flip to conventional so the comparisons and
+			    // linearization below keep their forward-Z meaning (Voxy depth treated like Iris's
+			    // DepthTransformer does for vxDepthTex*; re-check when Voxy ships a 26.x build).
+			    float voxyTransZ = 1.0 - texture(VoxyTransDepth, uv).r;
+			    float voxyOpaqueZ = 1.0 - texture(VoxyOpaqueDepth, uv).r;
 			    if (voxyTransZ >= voxyOpaqueZ - 0.0001) discard;
 
 			    // Pure sky: voxy LOD water legitimately shows; nothing to clear.
-			    float vanillaZ = texture(VanillaDepth, uv).r;
+			    float vanillaZ = 1.0 - texture(VanillaDepth, uv).r;
 			    if (vanillaZ >= 1.0) discard;
 
 			    float vzLin = linearViewZ(voxyTransZ, InvVoxyProj);

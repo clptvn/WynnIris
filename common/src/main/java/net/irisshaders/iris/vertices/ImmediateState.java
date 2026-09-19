@@ -79,7 +79,10 @@ public class ImmediateState {
 	public static boolean isWynncraftVfxCandidatePipeline(RenderPipeline pipeline) {
 		// 26.1: translucent item quads render through RenderTypes.itemTranslucent (ITEM_TRANSLUCENT);
 		// ITEM_ENTITY_TRANSLUCENT_CULL no longer exists.
-		return pipeline == RenderPipelines.ITEM_TRANSLUCENT;
+		// 26.3 draws the enchantment glint inline, so an enchanted VFX item goes through ITEM_TRANSLUCENT_GLINT
+		// (same vertex format as ITEM_TRANSLUCENT). ITEM_TRANSLUCENT_GLINT_SPECIAL (first-person special foil,
+		// wider ENTITY_GLINT_SPECIAL stride) is deliberately left out: the VFX program is compiled for ENTITY.
+		return pipeline == RenderPipelines.ITEM_TRANSLUCENT || pipeline == RenderPipelines.ITEM_TRANSLUCENT_GLINT;
 	}
 
 	// Reset all capture state.

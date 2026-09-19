@@ -9,6 +9,7 @@ import net.irisshaders.iris.gui.screen.ShaderPackScreen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Util;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ComponentPath;
 import net.minecraft.client.gui.Font;
@@ -483,7 +484,7 @@ public class ShaderPackSelectionList extends IrisObjectSelectionList<ShaderPackS
 
 		@Override
 		public boolean mouseClicked(MouseButtonEvent event, boolean repeat) {
-			if (event.button() != 0) {
+			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
 				return false;
 			}
 			return select();

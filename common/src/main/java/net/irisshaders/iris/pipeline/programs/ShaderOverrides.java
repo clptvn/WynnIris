@@ -28,13 +28,24 @@ public class ShaderOverrides {
 	}
 
 	/**
-	 * Drops the cached overrides of a pipeline being destroyed.
-	 * ponytail: references only; the replacement GlRenderPipelines are not closed because
-	 * GlRenderPipeline.close() also closes the shared GlProgram. Leaks one small VAO per overridden
-	 * pipeline per pack switch; add a VertexArray accessor if that ever matters.
+	 * Drops the cached overrides of a pipeline being destroyed and releases the vertex arrays that were
+	 * created for the replacements. The GlRenderPipelines themselves are not closed: GlRenderPipeline.close()
+	 * also closes the shared GlProgram, which the pipeline's shader map owns.
 	 */
 	public static void evictOverrides(IrisRenderingPipeline pipeline) {
-		OVERRIDE_CACHE.remove(pipeline);
+		var cache = OVERRIDE_CACHE.remove(pipeline);
+		if (cache == null) {
+			return;
+		}
+		for (var byProgram : cache.values()) {
+			for (var byFormats : byProgram.values()) {
+				for (FrontendRenderPipeline replacement : byFormats.values()) {
+					if (replacement.backendRenderPipeline() instanceof com.mojang.renderpearl.backend.opengl.GlRenderPipeline gl) {
+						gl.vertexArray().close();
+					}
+				}
+			}
+		}
 	}
 
 	@Nullable

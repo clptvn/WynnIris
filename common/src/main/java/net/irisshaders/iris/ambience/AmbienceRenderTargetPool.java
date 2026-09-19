@@ -40,6 +40,12 @@ public final class AmbienceRenderTargetPool {
 		return allocation;
 	}
 
+	/** True when no pooled main color target exists for this key or the pooled one already has the given size. */
+	public boolean mainColorTargetHasSize(int index, InternalTextureFormat internalFormat, PixelFormat pixelFormat, int width, int height) {
+		Entry<RenderTarget> entry = mainColorTargets.get(new ColorTargetKey(index, internalFormat, pixelFormat));
+		return entry == null || (entry.value.getWidth() == width && entry.value.getHeight() == height);
+	}
+
 	public AcquiredRenderTarget acquireMainColorTarget(Allocation allocation, int index, int width, int height, InternalTextureFormat internalFormat, PixelFormat pixelFormat) {
 		requireOpen();
 		requireAllocation(allocation);

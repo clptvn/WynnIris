@@ -389,9 +389,11 @@ public class ShaderPackOptionList extends IrisContainerObjectSelectionList<Shade
 						return;
 					}
 
-					if (Minecraft.getInstance().gui.screen() == originalScreen) {
-						path.ifPresent(originalScreen::importPackOptions);
-					}
+					Minecraft.getInstance().execute(() -> {
+						if (Minecraft.getInstance().gui.screen() == originalScreen) {
+							path.ifPresent(originalScreen::importPackOptions);
+						}
+					});
 				});
 
 			return true;
@@ -425,7 +427,7 @@ public class ShaderPackOptionList extends IrisContainerObjectSelectionList<Shade
 						return;
 					}
 
-					path.ifPresent(this.screen::exportPackOptions);
+					Minecraft.getInstance().execute(() -> path.ifPresent(this.screen::exportPackOptions));
 				});
 
 			return true;

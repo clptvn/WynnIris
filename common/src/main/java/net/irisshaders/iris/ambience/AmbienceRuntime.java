@@ -150,6 +150,11 @@ public final class AmbienceRuntime {
 	}
 
 	public static void reset() {
+		if (warmupJob != null && !warmupJob.complete) {
+			// The warmup left Iris on whichever profile it built last; forget the active profile so the next
+			// tick in a level re-resolves and re-applies the right one instead of trusting a stale key.
+			activeProfile = null;
+		}
 		pendingProfile = null;
 		pendingRestore = false;
 		deferredProfile = null;
@@ -426,7 +431,7 @@ public final class AmbienceRuntime {
 		deferredRestore = false;
 		try {
 			Iris.restoreConfiguredShaderPackForRuntimeSwitch();
-		} catch (IOException e) {
+		} catch (IOException | RuntimeException e) {
 			Iris.logger.warn("Failed to restore configured shader pack after ambience was disabled", e);
 		}
 		activeProfile = null;
@@ -449,7 +454,7 @@ public final class AmbienceRuntime {
 		try {
 			Map<String, String> options = target.profile().options == null ? Map.of() : target.profile().options;
 			loaded = Iris.applyCachedTransientShaderPackForRuntimeSwitch(target.key(), target.resolvedShaderPack(), options);
-		} catch (IOException e) {
+		} catch (IOException | RuntimeException e) {
 			Iris.logger.warn("Failed to apply ambience profile {}", target.profileId(), e);
 		}
 

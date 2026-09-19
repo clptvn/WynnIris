@@ -50,7 +50,9 @@ public class MixinMinecraft_PipelineManagement {
 	private void iris$resetPipeline(@Nullable ClientLevel level, CallbackInfo ci) {
 		if (Iris.getCurrentDimension() != Iris.lastDimension) {
 			Iris.logger.info("Reloading pipeline on dimension change: " + Iris.lastDimension + " => " + Iris.getCurrentDimension());
-			// Destroy pipelines when changing dimensions.
+			// Destroy pipelines when changing dimensions. Cached ambience profile contexts hold pipelines built
+			// for the old dimension too, so drop them as well; a later switch rebuilds them for the new one.
+			Iris.clearInactiveTransientShaderPackContexts();
 			Iris.getPipelineManager().destroyPipeline();
 
 			// NB: We need create the pipeline immediately, so that it is ready by the time that Sodium starts trying to

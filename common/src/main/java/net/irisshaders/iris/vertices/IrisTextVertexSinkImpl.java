@@ -137,12 +137,13 @@ public class IrisTextVertexSinkImpl implements IrisTextVertexSink {
 			return MemoryUtil.memGetFloat(writePointer + 8 - stride * (3L - index));
 		}
 
+		// 26.x GLYPH layout: Position (12 bytes) is followed directly by UV0; Color moved after UV2.
 		public float u(int index) {
-			return MemoryUtil.memGetFloat(writePointer + 16 - stride * (3L - index));
+			return MemoryUtil.memGetFloat(writePointer + 12 - stride * (3L - index));
 		}
 
 		public float v(int index) {
-			return MemoryUtil.memGetFloat(writePointer + 20 - stride * (3L - index));
+			return MemoryUtil.memGetFloat(writePointer + 16 - stride * (3L - index));
 		}
 	}
 }

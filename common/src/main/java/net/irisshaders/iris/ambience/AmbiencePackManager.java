@@ -38,6 +38,7 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 public final class AmbiencePackManager {
+	private static final java.util.regex.Pattern VALID_PACK_ID = java.util.regex.Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
 	private static final Gson GSON = new Gson();
 	private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static final AmbiencePackManager INSTANCE = new AmbiencePackManager();
@@ -175,6 +176,10 @@ public final class AmbiencePackManager {
 		}
 		if (pack.id == null || pack.id.isBlank()) {
 			errors.add("missing pack id");
+		} else if (!VALID_PACK_ID.matcher(pack.id).matches()) {
+			// The id becomes a directory name under the ambience folder (install, overrides, delete), so it
+			// must not be able to escape it.
+			errors.add("invalid pack id \"" + pack.id + "\" (letters, digits, '.', '_' and '-' only)");
 		}
 		if (pack.dependencies == null) {
 			pack.dependencies = new ArrayList<>();

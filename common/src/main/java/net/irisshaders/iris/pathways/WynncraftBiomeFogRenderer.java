@@ -58,6 +58,9 @@ public class WynncraftBiomeFogRenderer {
 
 		uniform sampler2D DepthTex;
 		uniform sampler2D DepthTexNoTranslucents;
+		// 26.2+: raw Minecraft depth is reverse-Z; flip to conventional (sky = 1) to match InvProjMat
+		// (the undoRevZ'd projection Iris captures) and the sky/linearization math below.
+		float irisW_depth(sampler2D depthSampler, vec2 coord) { return 1.0 - texture(depthSampler, coord).r; }
 		uniform sampler2D ColorTex;
 		uniform mat4 InvProjMat;
 		uniform float FogStart;
@@ -72,7 +75,7 @@ public class WynncraftBiomeFogRenderer {
 		out vec4 fragColor;
 
 		void main() {
-		    float depth = texture(DepthTex, uv).r;
+		    float depth = irisW_depth(DepthTex, uv);
 		    vec4 existing = texture(ColorTex, uv);
 
 		    // Sun tint reduction: blend from the tinted fog color toward a
@@ -111,7 +114,7 @@ public class WynncraftBiomeFogRenderer {
 		    // This ensures fog renders correctly behind glass/water: the fog
 		    // samples the terrain depth behind the translucent surface, not
 		    // the glass surface depth itself.
-		    float opaqueDepth = texture(DepthTexNoTranslucents, uv).r;
+		    float opaqueDepth = irisW_depth(DepthTexNoTranslucents, uv);
 
 		    // If the opaque depth is sky (nothing behind the glass), use full fog.
 		    if (opaqueDepth > 0.999999) {

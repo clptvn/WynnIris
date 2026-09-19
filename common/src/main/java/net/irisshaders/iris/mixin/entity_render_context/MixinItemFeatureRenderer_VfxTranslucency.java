@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.irisshaders.iris.layer.OuterWrappedRenderType;
 import net.irisshaders.iris.layer.WynncraftVfxRenderStateShard;
+import net.irisshaders.iris.shadows.ShadowRenderingState;
 import net.irisshaders.iris.vertices.ImmediateState;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -30,6 +31,7 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 	private void iris$beginWynncraftVfxTintLayer(ItemFeatureRenderer.Submit submit, CallbackInfo ci) {
 		if (!ImmediateState.captureItemEntityBatches
 			|| !ImmediateState.capturePhotonTranslucentVfxPipelines
+			|| ShadowRenderingState.areShadowsCurrentlyBeingRendered()
 			|| !iris$hasTranslucencyTint(submit.tintLayers())) {
 			return;
 		}
@@ -54,10 +56,14 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 															 Operation<VertexConsumer> original) {
 		if (ImmediateState.captureItemEntityBatches
 			&& ImmediateState.capturePhotonTranslucentVfxPipelines
+			&& !ShadowRenderingState.areShadowsCurrentlyBeingRendered()
 			&& renderType != null
 			&& ImmediateState.isWynncraftVfxCandidatePipeline(renderType.pipeline())
 			&& ImmediateState.shouldForceCurrentItemLayerWynnSignal(renderType.pipeline())) {
-			renderType = OuterWrappedRenderType.wrapExactlyOnce("iris:wynncraft_vfx", renderType, WynncraftVfxRenderStateShard.INSTANCE);
+			// One wrapper per render type: the prepared groups consolidate builders by identity, so a fresh
+			// wrapper per quad would turn every VFX quad into its own draw.
+			renderType = iris$vfxWrappers.computeIfAbsent(renderType,
+				rt -> OuterWrappedRenderType.wrapExactlyOnce("iris:wynncraft_vfx", rt, WynncraftVfxRenderStateShard.INSTANCE));
 		}
 
 		return original.call(instance, renderType);
@@ -68,9 +74,18 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 	 * HEAD/RETURN pair above agrees on which pipeline was forced.
 	 */
 	@Unique
+	private static final java.util.Map<RenderType, RenderType> iris$vfxWrappers = new java.util.IdentityHashMap<>();
+
+	@Unique
 	private static RenderPipeline iris$findVfxCandidatePipeline(ItemFeatureRenderer.Submit submit) {
 		for (BakedQuad quad : submit.quads()) {
-			RenderType renderType = quad.materialInfo().itemRenderType();
+			// 26.3 picks the quad's render type from the submit's foil type (prepareMainSubmit); mirror it so
+			// enchanted VFX items are detected on their glint render type instead of being skipped.
+			RenderType renderType = switch (submit.foilType()) {
+				case STANDARD -> quad.materialInfo().itemGlintRenderType();
+				case SPECIAL -> quad.materialInfo().itemGlintSpecialRenderType();
+				default -> quad.materialInfo().itemRenderType();
+			};
 			if (renderType != null && ImmediateState.isWynncraftVfxCandidatePipeline(renderType.pipeline())) {
 				return renderType.pipeline();
 			}

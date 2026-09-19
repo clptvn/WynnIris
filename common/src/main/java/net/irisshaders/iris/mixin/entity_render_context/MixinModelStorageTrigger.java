@@ -13,6 +13,7 @@ import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.feature.BlockModelFeatureRenderer;
 import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
+import net.minecraft.client.renderer.feature.phase.FeatureRenderPhase;
 import net.minecraft.client.renderer.feature.phase.SimpleFeatureRenderPhase;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
@@ -74,6 +75,14 @@ public class MixinModelStorageTrigger {
 
 	@WrapOperation(method = "submitItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/phase/SimpleFeatureRenderPhase;submit(Lnet/minecraft/client/renderer/feature/submit/SubmitNode;)V"))
 	private <E> void iris$capture4(SimpleFeatureRenderPhase instance, SubmitNode submit, Operation<Void> original) {
+		((ModelStorage) (Object) submit).iris$capture();
+		original.call(instance, submit);
+	}
+
+	// Translucent item quads go through the TranslucentFeatureRenderPhase (an interface call), not the
+	// SimpleFeatureRenderPhase one wrapped above, so they never captured their entity/item context.
+	@WrapOperation(method = "submitItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/phase/FeatureRenderPhase;submit(Lnet/minecraft/client/renderer/feature/submit/SubmitNode;)V"))
+	private <E> void iris$captureTranslucentItem(FeatureRenderPhase<?> instance, SubmitNode submit, Operation<Void> original) {
 		((ModelStorage) (Object) submit).iris$capture();
 		original.call(instance, submit);
 	}

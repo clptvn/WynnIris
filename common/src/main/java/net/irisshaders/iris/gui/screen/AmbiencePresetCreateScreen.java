@@ -81,11 +81,10 @@ public class AmbiencePresetCreateScreen extends Screen {
 		int fieldWidth = Math.min(308, this.width - 50);
 		int fieldLeft = this.width / 2 - fieldWidth / 2;
 		if (!isChangingShader()) {
+			String previousName = this.nameBox == null ? "" : this.nameBox.getValue();
 			this.nameBox = new EditBox(this.font, fieldLeft, 54, fieldWidth, 20, Component.translatable("options.iris.wynncraftAmbienceProfileName"));
 			this.nameBox.setMaxLength(64);
-			if (this.nameBox.getValue().isBlank()) {
-				this.nameBox.setValue(uniqueDefaultName());
-			}
+			this.nameBox.setValue(previousName.isBlank() ? uniqueDefaultName() : previousName);
 			this.addRenderableWidget(this.nameBox);
 			this.setInitialFocus(this.nameBox);
 		}

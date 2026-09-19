@@ -340,8 +340,10 @@ public final class WynncraftMountArmorOverlay {
 		SkullModelBase.State state = new SkullModelBase.State();
 		state.yRot = 180.0F;
 		state.animationPos = 0.0F;
+		// 26.3: the 7-arg overload takes outlineColor last and hard-codes the tint to -1, which would drop the
+		// armor-overlay signal carried in `color` and glow-outline the skull; use the full overload instead.
 		submitNodeCollector.submitModel(modelBase, state, poseStack, renderType, packedLight,
-			OverlayTexture.NO_OVERLAY, color);
+			OverlayTexture.NO_OVERLAY, color, null, 0);
 		poseStack.popPose();
 	}
 
@@ -379,7 +381,8 @@ public final class WynncraftMountArmorOverlay {
 		boolean previousSubmittingHeadCosmetic = submittingHeadCosmetic;
 		submittingHeadCosmetic = true;
 		try {
-			cosmetic.renderState.submit(poseStack, submitNodeCollector, packedLight, OverlayTexture.NO_OVERLAY, WHITE_COLOR);
+			// last argument is outlineColor (0 = no glow outline), not a tint
+			cosmetic.renderState.submit(poseStack, submitNodeCollector, packedLight, OverlayTexture.NO_OVERLAY, 0);
 		} finally {
 			submittingHeadCosmetic = previousSubmittingHeadCosmetic;
 			poseStack.popPose();

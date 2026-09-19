@@ -124,6 +124,13 @@ public abstract class MixinLevelRenderer {
 
 		pipeline = Iris.getPipelineManager().preparePipeline(Iris.getCurrentDimension());
 
+		// Wynncraft VFX (signal-gated): item quads are built by FeatureRenderDispatcher.prepareFrame at the very
+		// start of render(), before the frame graph executes, so the capture window must span the whole render()
+		// call (reset in iris$endLevelRender). The shadow pass prepares its own frame; the VFX mixin skips it.
+		ImmediateState.captureItemEntityBatches = true;
+		ImmediateState.capturePhotonTranslucentVfxPipelines = pipeline instanceof IrisRenderingPipeline irisPipeline
+			&& irisPipeline.shouldUseWynncraftFallbackVfxTranslucency();
+
 		this.disableFrustumCulling = pipeline.shouldDisableFrustumCulling();
 
     	pipeline.beginLevelRendering();
@@ -172,6 +179,7 @@ public abstract class MixinLevelRenderer {
 			IrisRenderSystem.setPolygonMode(GL43C.GL_FILL);
 		}
 		pipeline.finalizeLevelRendering();
+		ImmediateState.resetCapture();
 		pipeline = null;
 
 		if (!warned) {
@@ -253,16 +261,6 @@ public abstract class MixinLevelRenderer {
 		return new OuterWrappedRenderType("iris:is_outline", type, IsOutlineRenderStateShard.INSTANCE);
 	}
 
-	// Wynncraft VFX (signal-gated): while the main pass runs, item submits whose tint carries the
-	// translucency signal (vertex color G=254, B=0) are routed to the isolated VFX render type.
-	// 26.3: NeoLambdas.NEO_RENDER_MAIN_PASS names a static helper lambda on Fabric now; target Mojang's only (neoforge is not built).
-	@Inject(method = MojLambdas.RENDER_MAIN_PASS, require = 1, at = @At("HEAD"))
-	private void iris$beginCaptureTranslucentEntities(CallbackInfo ci) {
-		ImmediateState.captureItemEntityBatches = true;
-		ImmediateState.capturePhotonTranslucentVfxPipelines = pipeline instanceof IrisRenderingPipeline irisPipeline
-			&& irisPipeline.shouldUseWynncraftFallbackVfxTranslucency();
-	}
-
 	// TODO this needs to be more consistent.
 	@WrapOperation(method = MojLambdas.RENDER_MAIN_PASS, require = 1, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;executeClassicTransparency(Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
 	private void iris$beginTranslucents(LevelRenderer instance, ChunkSectionsToRender chunkSectionsToRender, FeatureRenderDispatcher.PreparedFrame preparedFrame, RenderPass renderPass, Operation<Void> original, @Local(name = "renderPass") LocalRef<RenderPass> pass) {
@@ -279,16 +277,4 @@ public abstract class MixinLevelRenderer {
 		newPass.close();
 	}
 
-	// The translucent phase (where Wynncraft VFX item quads render) is done: stop treating item
-	// submits as VFX candidates so later draws (hand, particles, GUI) proceed normally.
-	@Inject(method = "executeClassicTransparency", require = 1, at = @At("RETURN"))
-	private void iris$endTranslucentCapture(CallbackInfo ci) {
-		ImmediateState.resetCapture();
-	}
-
-	@Inject(method = MojLambdas.RENDER_MAIN_PASS, require = 1, at = @At("RETURN"))
-	private void iris$endCaptureTranslucentEntities(CallbackInfo ci) {
-		// Cleanup: reset capture state.
-		ImmediateState.resetCapture();
-	}
 }
