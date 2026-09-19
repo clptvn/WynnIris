@@ -8,6 +8,7 @@ import net.irisshaders.iris.layer.OuterWrappedRenderType;
 import net.irisshaders.iris.layer.WynncraftVfxRenderStateShard;
 import net.irisshaders.iris.shadows.ShadowRenderingState;
 import net.irisshaders.iris.vertices.ImmediateState;
+import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
@@ -27,8 +28,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ItemFeatureRenderer.class)
 public class MixinItemFeatureRenderer_VfxTranslucency {
+	/**
+	 * True while the quads of a submit whose tint carries the translucency signal are being built: their cutout
+	 * item sheet is swapped for the translucent one in {@link #iris$useIsolatedWynncraftVfxBuffer} so the alpha
+	 * EntityPatcher derives from the signal actually blends (26.1+ only blends translucent materials).
+	 */
+	@Unique
+	private static boolean iris$translucencySignalSubmit;
+
 	@Inject(method = "prepareSubmit", at = @At("HEAD"))
 	private void iris$beginWynncraftVfxTintLayer(ItemFeatureRenderer.Submit submit, CallbackInfo ci) {
+		iris$translucencySignalSubmit = ImmediateState.captureItemEntityBatches
+			&& !ShadowRenderingState.areShadowsCurrentlyBeingRendered()
+			&& iris$hasTranslucencyTint(submit.tintLayers());
 		if (!ImmediateState.captureItemEntityBatches
 			|| !ImmediateState.capturePhotonTranslucentVfxPipelines
 			|| ShadowRenderingState.areShadowsCurrentlyBeingRendered()
@@ -44,6 +56,7 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 
 	@Inject(method = "prepareSubmit", at = @At("RETURN"))
 	private void iris$endWynncraftVfxTintLayer(ItemFeatureRenderer.Submit submit, CallbackInfo ci) {
+		iris$translucencySignalSubmit = false;
 		if (ImmediateState.shouldForceCurrentItemLayerWynnSignal(iris$findVfxCandidatePipeline(submit))) {
 			ImmediateState.endForcedWynncraftItemLayerSignal();
 		}
@@ -54,6 +67,9 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 			target = "Lnet/minecraft/client/renderer/feature/ItemFeatureRenderer;getVertexBuilder(Lnet/minecraft/client/renderer/rendertype/RenderType;)Lcom/mojang/blaze3d/vertex/VertexConsumer;"))
 	private VertexConsumer iris$useIsolatedWynncraftVfxBuffer(ItemFeatureRenderer instance, RenderType renderType,
 															 Operation<VertexConsumer> original) {
+		if (iris$translucencySignalSubmit && renderType != null) {
+			renderType = iris$blendedItemSheet(renderType);
+		}
 		if (ImmediateState.captureItemEntityBatches
 			&& ImmediateState.capturePhotonTranslucentVfxPipelines
 			&& !ShadowRenderingState.areShadowsCurrentlyBeingRendered()
@@ -91,6 +107,18 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 			}
 		}
 		return null;
+	}
+
+	/** Cutout item sheets -> their translucent counterparts (same atlas, blended); anything else unchanged. */
+	@Unique
+	private static RenderType iris$blendedItemSheet(RenderType renderType) {
+		if (renderType == Sheets.cutoutItemSheet()) return Sheets.translucentItemSheet();
+		if (renderType == Sheets.cutoutItemGlintSheet()) return Sheets.translucentItemGlintSheet();
+		if (renderType == Sheets.cutoutItemGlintSpecialSheet()) return Sheets.translucentItemGlintSpecialSheet();
+		if (renderType == Sheets.cutoutBlockItemSheet()) return Sheets.translucentBlockItemSheet();
+		if (renderType == Sheets.cutoutBlockItemGlintSheet()) return Sheets.translucentBlockItemGlintSheet();
+		if (renderType == Sheets.cutoutBlockItemGlintSpecialSheet()) return Sheets.translucentBlockItemGlintSpecialSheet();
+		return renderType;
 	}
 
 	@Unique
