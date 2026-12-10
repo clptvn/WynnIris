@@ -14,6 +14,7 @@ import net.irisshaders.iris.gl.shader.ShaderType;
 import net.irisshaders.iris.gl.state.ValueUpdateNotifier;
 import net.irisshaders.iris.gl.texture.InternalTextureFormat;
 import net.irisshaders.iris.gl.texture.TextureType;
+import net.irisshaders.iris.gui.option.WynncraftDebugLog;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.OptionalInt;
@@ -43,6 +44,7 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 			return new ProgramBuilder(name, cachedProgram.getAsInt(), reservedTextureUnits);
 		}
 
+		long compileStart = System.nanoTime();
 		GlShader vertex;
 		GlShader geometry;
 		GlShader fragment;
@@ -72,6 +74,8 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 		}
 
 		fragment.destroy();
+		WynncraftDebugLog.info("program-time:" + name, "[perf] Program {} compiled+linked in {} ms",
+			name, (System.nanoTime() - compileStart) / 1_000_000);
 
 		return new ProgramBuilder(name, programId, reservedTextureUnits);
 	}
@@ -89,11 +93,14 @@ public class ProgramBuilder extends ProgramUniforms.Builder implements SamplerHo
 			return new ProgramBuilder(name, cachedProgram.getAsInt(), reservedTextureUnits);
 		}
 
+		long compileStart = System.nanoTime();
 		GlShader compute = buildShader(ShaderType.COMPUTE, name + ".csh", source);
 
 		int programId = ProgramCreator.create(name, cacheKey, null, compute);
 
 		compute.destroy();
+		WynncraftDebugLog.info("program-time:" + name, "[perf] Compute {} compiled+linked in {} ms",
+			name, (System.nanoTime() - compileStart) / 1_000_000);
 
 		return new ProgramBuilder(name, programId, reservedTextureUnits);
 	}

@@ -77,7 +77,7 @@ public final class ProgramBinaryCache {
 			return OptionalInt.empty();
 		}
 
-		WynncraftDebugLog.info("ambience-program-binary-hit",
+		WynncraftDebugLog.info("ambience-program-binary-hit:" + name,
 			"Loaded cached program binary {} ({} bytes)", name, cached.binary.capacity());
 		return OptionalInt.of(program);
 	}
@@ -92,7 +92,9 @@ public final class ProgramBinaryCache {
 		if (!isSupported() || CACHE.containsKey(key)) {
 			return;
 		}
+		long linkWaitStart = System.nanoTime();
 		int status = GlStateManager.glGetProgrami(program, GL20C.GL_LINK_STATUS);
+		long fetchStart = System.nanoTime();
 		if (status != GL20C.GL_TRUE) {
 			return;
 		}
@@ -123,9 +125,10 @@ public final class ProgramBinaryCache {
 			CACHE.put(key, cached);
 			totalBytes += actualLength;
 			enforceBudget();
-			WynncraftDebugLog.info("ambience-program-binary-store",
-				"Stored program binary {} ({} bytes, {} entries, {} bytes total)",
-				name, actualLength, CACHE.size(), totalBytes);
+			WynncraftDebugLog.info("ambience-program-binary-store:" + name,
+				"[perf] Stored program binary {} ({} bytes, link wait {} ms, binary fetch {} ms, {} entries, {} bytes total)",
+				name, actualLength, (fetchStart - linkWaitStart) / 1_000_000, (System.nanoTime() - fetchStart) / 1_000_000,
+				CACHE.size(), totalBytes);
 		}
 	}
 
@@ -168,6 +171,16 @@ public final class ProgramBinaryCache {
 			supported = false;
 			binaryFormatCount = 0;
 			logSupport("none");
+			return false;
+		}
+
+		// AMD's Windows driver takes 1-2 s per glProgramBinary load, far slower than recompiling
+		// through its own shader cache (~60 s vs ~0.2 s per pipeline on an RX 7700 XT).
+		String vendor = StandardMacros.getVendor();
+		if (vendor.equals("MC_GL_VENDOR_ATI") || vendor.equals("MC_GL_VENDOR_AMD")) {
+			supported = false;
+			binaryFormatCount = 0;
+			logSupport("disabled on AMD");
 			return false;
 		}
 

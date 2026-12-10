@@ -526,6 +526,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 
 		ShaderLoadingMap loadingMap = new ShaderLoadingMap(key -> {
+			long keyStart = System.nanoTime();
 			try {
 				if (key.isShadow()) {
 					return createShadowShader(key.getName(), resolver.resolve(key.getProgram()), key);
@@ -543,6 +544,9 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			} catch (RuntimeException e) {
 				destroyShaders();
 				throw e;
+			} finally {
+				WynncraftDebugLog.info("shader-key-time:" + key, "[perf] ShaderKey {} took {} ms",
+					key, (System.nanoTime() - keyStart) / 1_000_000);
 			}
 		});
 

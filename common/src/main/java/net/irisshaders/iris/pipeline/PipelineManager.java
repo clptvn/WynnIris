@@ -2,6 +2,7 @@ package net.irisshaders.iris.pipeline;
 
 import com.mojang.blaze3d.opengl.GlStateManager;
 import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.gl.shader.ProgramBinaryCache;
 import net.irisshaders.iris.gui.option.WynncraftDebugLog;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
@@ -31,7 +32,12 @@ public class PipelineManager {
 			SystemTimeUniforms.TIMER.reset();
 
 			Iris.logger.info("Creating pipeline for dimension {}", currentDimension);
+			long buildStart = System.nanoTime();
 			pipeline = pipelineFactory.apply(currentDimension);
+			WynncraftDebugLog.info("pipeline-build-time",
+				"[perf] Pipeline {} built in {} ms (program binary cache: available={} formats={} entries={} bytes={})",
+				currentDimension, (System.nanoTime() - buildStart) / 1_000_000, ProgramBinaryCache.isAvailable(),
+				ProgramBinaryCache.getBinaryFormatCount(), ProgramBinaryCache.getEntryCount(), ProgramBinaryCache.getTotalBytes());
 			pipelinesPerDimension.put(currentDimension, pipeline);
 
 			// A surviving Voxy world engine (e.g. Wynncraft world switch: level
