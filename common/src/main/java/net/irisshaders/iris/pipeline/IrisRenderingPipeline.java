@@ -650,7 +650,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				this.finalPassRenderer.prepare();
 				this.colorSpaceConverter.prepare(main.getColorTextureView());
 				this.wynncraftBiomeFogRenderer.prepare(main.getColorTextureView());
-				this.wynncraftSkyboxRenderer.prepare(main.getColorTextureView());
+				this.wynncraftSkyboxRenderer.prepare(this.getWynncraftSceneColor(), main.getColorTextureView());
 				this.wynncraftTransitionRenderer.prepare(main.getColorTextureView());
 				this.dhCompat.prepare();
 				this.preparePipelines();
@@ -1379,7 +1379,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		// still read as sky.
 		if (displayedSkyboxId > 0 && skyboxFadeOpacity > 0.001f) {
 			RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-			wynncraftSkyboxRenderer.renderSkyPaint(main.getDepthTextureView(), main.getColorTextureView(), computeWynncraftGameTime(),
+			wynncraftSkyboxRenderer.renderSkyPaint(main.getDepthTextureView(), getWynncraftSceneColor(), computeWynncraftGameTime(),
 				skyboxFadeOpacity, displayedSkyboxId, dhCompat.getLodDepthTextureOrNull());
 		}
 
@@ -1530,6 +1530,15 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			wynncraftTransitionRenderer.render(main.getColorTextureView(), computeWynncraftGameTime(), transition.type(), transProgress,
 				transition.color());
 		}
+	}
+
+	/**
+	 * The pack's scene color as the translucent phase sees it (colortex0, on whichever side it is flipped to).
+	 * Mid-frame draws must go here: 26.4 routes world rendering into the pack's targets and the final pass
+	 * rewrites Minecraft's main color, so anything painted there before the final pass is lost.
+	 */
+	private GpuTextureView getWynncraftSceneColor() {
+		return renderTargets.getOrCreate(0).getTextureView(flippedAfterTranslucent.contains(0), false);
 	}
 
 	private float computeWynncraftGameTime() {

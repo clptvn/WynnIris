@@ -545,7 +545,10 @@ public class WynncraftSkyboxRenderer {
 		    fragColor = vec4(tinted, 1.0);
 		}
 		""";
-	private final WynncraftPostPass pass;
+	// The sky paint writes the pack's scene color (colortex0) before translucents, and the scene effects write
+	// Minecraft's main color after the final pass. Different targets and formats, so one pass each.
+	private final WynncraftPostPass paintPass;
+	private final WynncraftPostPass effectsPass;
 	private float gameTime;
 	private float opacity;
 	private int skyboxId;
@@ -554,7 +557,12 @@ public class WynncraftSkyboxRenderer {
 	private int mode;
 
 	public WynncraftSkyboxRenderer(PackSamplers samplers, FrameUniforms frameUniforms) {
-		this.pass = new WynncraftPostPass(samplers, frameUniforms, "wynncraftSkybox", FRAGMENT_SOURCE,
+		this.paintPass = this.createPass(samplers, frameUniforms, "wynncraftSkyPaint");
+		this.effectsPass = this.createPass(samplers, frameUniforms, "wynncraftSkyEffects");
+	}
+
+	private WynncraftPostPass createPass(PackSamplers samplers, FrameUniforms frameUniforms, String name) {
+		return new WynncraftPostPass(samplers, frameUniforms, name, FRAGMENT_SOURCE,
 			List.of("DepthTex", "ColorTex", "DhDepthTex", "VoxyDepthTex"), uniforms -> uniforms
 				.uniform1f(UniformUpdateFrequency.CUSTOM, "GameTime", () -> this.gameTime)
 				.uniform1f(UniformUpdateFrequency.CUSTOM, "Opacity", () -> this.opacity)
@@ -573,18 +581,18 @@ public class WynncraftSkyboxRenderer {
 				.uniform1i(UniformUpdateFrequency.CUSTOM, "Mode", () -> this.mode));
 	}
 
-	public void prepare(GpuTextureView target) {
-		this.pass.prepare(target);
+	public void prepare(GpuTextureView sceneColor, GpuTextureView mainColor) {
+		this.paintPass.prepare(sceneColor);
+		this.effectsPass.prepare(mainColor);
 	}
 
 	/**
-	 * Paints the procedural skybox at sky-depth pixels. Runs at the end of {@code beginTranslucents()} so
-	 * Wynncraft VFX (rifts, dust, fog) blend over the painted skybox during the translucent pass instead of
-	 * being wiped out by a late post-process overwrite.
+	 * Paints the procedural skybox at sky-depth pixels of the pack's scene color, before translucents, so
+	 * Wynncraft VFX (rifts, dust, fog) blend over it instead of being wiped out by a late overwrite.
 	 */
-	public void renderSkyPaint(GpuTextureView depthTex, GpuTextureView colorTex, float gameTime, float opacity, int skyboxId,
+	public void renderSkyPaint(GpuTextureView depthTex, GpuTextureView sceneColor, float gameTime, float opacity, int skyboxId,
 							   @Nullable GpuTextureView dhDepthTex) {
-		this.renderPass(depthTex, colorTex, gameTime, opacity, skyboxId, dhDepthTex, 0);
+		this.renderPass(this.paintPass, depthTex, sceneColor, gameTime, opacity, skyboxId, dhDepthTex, 0);
 	}
 
 	/**
@@ -593,11 +601,11 @@ public class WynncraftSkyboxRenderer {
 	 */
 	public void renderSceneEffects(GpuTextureView depthTex, GpuTextureView colorTex, float gameTime, float opacity, int skyboxId,
 								   @Nullable GpuTextureView dhDepthTex) {
-		this.renderPass(depthTex, colorTex, gameTime, opacity, skyboxId, dhDepthTex, 1);
+		this.renderPass(this.effectsPass, depthTex, colorTex, gameTime, opacity, skyboxId, dhDepthTex, 1);
 	}
 
-	private void renderPass(GpuTextureView depthTex, GpuTextureView colorTex, float gameTime, float opacity, int skyboxId,
-							@Nullable GpuTextureView dhDepthTex, int mode) {
+	private void renderPass(WynncraftPostPass pass, GpuTextureView depthTex, GpuTextureView colorTex, float gameTime, float opacity,
+							int skyboxId, @Nullable GpuTextureView dhDepthTex, int mode) {
 		if (opacity <= 0.001f || skyboxId <= 0) return;
 
 		this.gameTime = gameTime;
@@ -606,10 +614,11 @@ public class WynncraftSkyboxRenderer {
 		this.hasDH = dhDepthTex != null;
 		this.mode = mode;
 		GpuTextureView dhDepth = dhDepthTex != null ? dhDepthTex : depthTex;
-		this.pass.render(colorTex, Map.of("DepthTex", depthTex, "ColorTex", colorTex, "DhDepthTex", dhDepth, "VoxyDepthTex", depthTex));
+		pass.render(colorTex, Map.of("DepthTex", depthTex, "ColorTex", colorTex, "DhDepthTex", dhDepth, "VoxyDepthTex", depthTex));
 	}
 
 	public void destroy() {
-		this.pass.destroy();
+		this.paintPass.destroy();
+		this.effectsPass.destroy();
 	}
 }
