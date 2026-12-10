@@ -4,7 +4,7 @@ import com.google.gson.Gson;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.irisshaders.iris.platform.IrisPlatformHelpers;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.irisshaders.iris.helpers.WynnDynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -218,8 +218,7 @@ final class AmbienceMapTileLoader implements AutoCloseable {
 				return;
 			}
 			Identifier id = Identifier.fromNamespaceAndPath("iris", "wynniris/ambience_map/" + hash);
-			DynamicTexture texture = new DynamicTexture(() -> "wynniris_ambience_map_" + hash, image);
-			minecraft.getTextureManager().register(id, texture);
+			tile.texture = WynnDynamicTexture.register(id, () -> "wynniris_ambience_map_" + hash, image);
 			tile.identifier = id;
 			tile.image = image;
 			tile.textureWidth = image.getWidth();
@@ -257,7 +256,8 @@ final class AmbienceMapTileLoader implements AutoCloseable {
 				// The texture release closes the backing NativeImage, so drop our sampling reference first.
 				tile.image = null;
 				if (tile.identifier != null) {
-					minecraft.getTextureManager().release(tile.identifier);
+					tile.texture.release();
+					tile.texture = null;
 					tile.identifier = null;
 				}
 			}
@@ -267,6 +267,7 @@ final class AmbienceMapTileLoader implements AutoCloseable {
 	static final class Tile {
 		private final MapPart part;
 		private volatile Identifier identifier;
+		private volatile WynnDynamicTexture texture;
 		private volatile int textureWidth;
 		private volatile int textureHeight;
 		// Retained for CPU-side colour sampling (the DynamicTexture owns it; we only read while the screen is open).

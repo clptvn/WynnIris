@@ -1,13 +1,11 @@
 package net.irisshaders.iris.uniforms.custom.cached;
 
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
 import kroppeb.stareval.function.FunctionReturn;
 import kroppeb.stareval.function.Type;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
-import org.lwjgl.opengl.GL21;
 
 import java.util.function.IntSupplier;
+import org.lwjgl.opengl.GL20C;
 
 public class IntCachedUniform extends CachedUniform {
 
@@ -28,7 +26,7 @@ public class IntCachedUniform extends CachedUniform {
 
 	@Override
 	public void push(int location) {
-		GlStateManager._glUniform1i(location, this.cached);
+		GL20C.glUniform1i(location, this.cached);
 	}
 
 	@Override

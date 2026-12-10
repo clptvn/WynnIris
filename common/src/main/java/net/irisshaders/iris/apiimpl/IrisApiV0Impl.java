@@ -1,6 +1,6 @@
 package net.irisshaders.iris.apiimpl;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.api.v0.IrisApiConfig;
@@ -29,6 +29,11 @@ public class IrisApiV0Impl implements IrisApi {
 	@Override
 	public int getMinorApiRevision() {
 		return 4;
+	}
+
+	@Override
+	public boolean supportsMultiBackend() {
+		return true;
 	}
 
 	@Override

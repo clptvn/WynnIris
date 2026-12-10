@@ -2,6 +2,9 @@ package net.irisshaders.iris.shaderpack.include;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.shaderpack.error.RusticError;
 import net.irisshaders.iris.shaderpack.transform.line.LineTransform;
@@ -58,15 +61,14 @@ public class IncludeGraph {
 	private final ImmutableMap<AbsolutePackPath, FileNode> nodes;
 	private final ImmutableMap<AbsolutePackPath, RusticError> failures;
 
-	private IncludeGraph(ImmutableMap<AbsolutePackPath, FileNode> nodes,
-						 ImmutableMap<AbsolutePackPath, RusticError> failures) {
+	private IncludeGraph(ImmutableMap<AbsolutePackPath, FileNode> nodes, ImmutableMap<AbsolutePackPath, RusticError> failures) {
 		this.nodes = nodes;
 		this.failures = failures;
 	}
 
 	public IncludeGraph(Path root, ImmutableList<AbsolutePackPath> startingPaths, boolean isZip) {
 		Map<AbsolutePackPath, AbsolutePackPath> cameFrom = new HashMap<>();
-		Map<AbsolutePackPath, Integer> lineNumberInclude = new HashMap<>();
+		Object2IntMap<AbsolutePackPath> lineNumberInclude = new Object2IntOpenHashMap<>();
 
 		Map<AbsolutePackPath, FileNode> nodes = new HashMap<>();
 		Map<AbsolutePackPath, RusticError> failures = new HashMap<>();
@@ -112,10 +114,10 @@ public class IncludeGraph {
 					detailMessage = "IO error";
 				}
 
-				String badLine = nodes.get(src).getLines().get(lineNumberInclude.get(next)).trim();
+				String badLine = nodes.get(src).getLines().get(lineNumberInclude.getInt(next)).trim();
 
 				RusticError topLevelError = new RusticError("error", topLevelMessage, detailMessage, src.getPathString(),
-					lineNumberInclude.get(next) + 1, badLine);
+					lineNumberInclude.getInt(next) + 1, badLine);
 
 				failures.put(next, topLevelError);
 
@@ -127,14 +129,15 @@ public class IncludeGraph {
 			FileNode node = new FileNode(next, lines);
 			boolean selfInclude = false;
 
-			for (Map.Entry<Integer, AbsolutePackPath> include : node.getIncludes().entrySet()) {
-				int line = include.getKey();
+			for (Int2ObjectMap.Entry<AbsolutePackPath> include : node.getIncludes().int2ObjectEntrySet()) {
+				int line = include.getIntKey();
 				AbsolutePackPath included = include.getValue();
 
 				if (next.equals(included)) {
 					selfInclude = true;
-					failures.put(next, new RusticError("error", "trivial #include cycle detected",
-						"file includes itself", next.getPathString(), line + 1, lines.get(line)));
+					failures.put(next,
+						new RusticError("error", "trivial #include cycle detected", "file includes itself", next.getPathString(), line + 1,
+							lines.get(line)));
 
 					break;
 				} else if (!seen.contains(included)) {
@@ -179,9 +182,9 @@ public class IncludeGraph {
 					FileNode lastFile = nodes.get(lastFilePath);
 					int lineNumber = -1;
 
-					for (Map.Entry<Integer, AbsolutePackPath> include : lastFile.getIncludes().entrySet()) {
+					for (Int2ObjectMap.Entry<AbsolutePackPath> include : lastFile.getIncludes().int2ObjectEntrySet()) {
 						if (include.getValue() == node) {
-							lineNumber = include.getKey() + 1;
+							lineNumber = include.getIntKey() + 1;
 						}
 					}
 
@@ -191,22 +194,23 @@ public class IncludeGraph {
 
 					if (lastFilePath.equals(start)) {
 						// first node in cycle
-						error.append(new RusticError("error", "#include cycle detected",
-							detailMessage, lastFilePath.getPathString(), lineNumber, badLine));
+						error.append(
+							new RusticError("error", "#include cycle detected", detailMessage, lastFilePath.getPathString(), lineNumber,
+								badLine));
 					} else {
-						error.append("\n  = ").append(new RusticError("note", "cycle involves another file",
-							detailMessage, lastFilePath.getPathString(), lineNumber, badLine));
+						error.append("\n  = ").append(
+							new RusticError("note", "cycle involves another file", detailMessage, lastFilePath.getPathString(), lineNumber,
+								badLine));
 					}
 
 					lastFilePath = node;
 				}
 
-				error.append(
-					"""
-						  note: #include directives are resolved before any other preprocessor directives, any form of #include guard will not work
+				error.append("""
+					  note: #include directives are resolved before any other preprocessor directives, any form of #include guard will not work
 
-						  note: other cycles may still exist, only the first detected non-trivial cycle will be reported
-						""");
+					  note: other cycles may still exist, only the first detected non-trivial cycle will be reported
+					""");
 
 				// TODO: Expose this to the caller (more semantic error handling)
 				Iris.logger.error(error.toString());

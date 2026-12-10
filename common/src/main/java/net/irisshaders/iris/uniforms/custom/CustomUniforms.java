@@ -16,50 +16,46 @@ import kroppeb.stareval.function.Type;
 import kroppeb.stareval.parser.Parser;
 import kroppeb.stareval.resolver.ExpressionResolver;
 import net.irisshaders.iris.Iris;
-import net.irisshaders.iris.gl.uniform.LocationalUniformHolder;
 import net.irisshaders.iris.gl.uniform.UniformHolder;
 import net.irisshaders.iris.parsing.IrisFunctions;
 import net.irisshaders.iris.parsing.IrisOptions;
 import net.irisshaders.iris.parsing.VectorType;
+import net.irisshaders.iris.uniforms.buffer.BufferUniformHolder;
 import net.irisshaders.iris.uniforms.custom.cached.CachedUniform;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
-
 
 public class CustomUniforms implements FunctionContext {
 	private final Map<String, CachedUniform> variables = new Object2ObjectLinkedOpenHashMap<>();
 	private final Map<String, Expression> variablesExpressions = new Object2ObjectLinkedOpenHashMap<>();
 	private final CustomUniformFixedInputUniformsHolder inputHolder;
 	private final List<CachedUniform> uniformOrder;
-	private final Map<Object, Object2IntMap<CachedUniform>> locationMap = new Object2ObjectOpenHashMap<>();
 	private final Map<CachedUniform, List<CachedUniform>> dependsOn;
+
+	private final Map<BufferUniformHolder, Set<CachedUniform>> bufferBindings = new IdentityHashMap<>();
 
 	private CustomUniforms(CustomUniformFixedInputUniformsHolder inputHolder, Map<String, Builder.Variable> variables) {
 		this.inputHolder = inputHolder;
-		ExpressionResolver resolver = new ExpressionResolver(
-			IrisFunctions.functions,
-			(name) -> {
-				Type type = this.inputHolder.getType(name);
-				if (type != null)
-					return type;
-				Builder.Variable variable = variables.get(name);
-				if (variable != null)
-					return variable.type;
-				return null;
-			},
-			true);
+		ExpressionResolver resolver = new ExpressionResolver(IrisFunctions.functions, (name) -> {
+			Type type = this.inputHolder.getType(name);
+			if (type != null)
+				return type;
+			Builder.Variable variable = variables.get(name);
+			if (variable != null)
+				return variable.type;
+			return null;
+		}, true);
 
 		for (Builder.Variable variable : variables.values()) {
 			try {
 				Expression expression = resolver.resolveExpression(variable.type, variable.expression);
-				CachedUniform cachedUniform = CachedUniform
-					.forExpression(variable.name, variable.type, expression, this);
+				CachedUniform cachedUniform = CachedUniform.forExpression(variable.name, variable.type, expression, this);
 				this.addVariable(expression, cachedUniform);
 				if (variable.uniform) {
 					List<CachedUniform> uniforms = new ArrayList<>();
@@ -67,9 +63,8 @@ public class CustomUniforms implements FunctionContext {
 				}
 				//Iris.logger.info("Was able to resolve uniform " + variable.name + " = " + variable.expression);
 			} catch (Exception e) {
-				Iris.logger
-					.warn("Failed to resolve uniform " + variable.name + ", reason: " + e
-						.getMessage() + " ( = " + variable.expression + ")", e);
+				Iris.logger.warn(
+					"Failed to resolve uniform " + variable.name + ", reason: " + e.getMessage() + " ( = " + variable.expression + ")", e);
 			}
 		}
 
@@ -158,17 +153,13 @@ public class CustomUniforms implements FunctionContext {
 
 			if (!brokenUniforms.isEmpty()) {
 				Iris.logger.warn(
-					"The following uniforms won't work, either because they are broken, or reference a broken uniform: \n" +
-						brokenUniforms.stream().map(CachedUniform::getName).collect(Collectors.joining(", ")));
+					"The following uniforms won't work, either because they are broken, or reference a broken uniform: \n" + brokenUniforms.stream()
+						.map(CachedUniform::getName).collect(Collectors.joining(", ")));
 			}
 
 			if (!dependsOnCount.isEmpty()) {
-				throw new IllegalStateException("Circular reference detected between: " +
-					dependsOnCount.object2IntEntrySet()
-						.stream()
-						.map(entry -> entry.getKey().getName() + " (" + entry.getIntValue() + ")")
-						.collect(Collectors.joining(", "))
-				);
+				throw new IllegalStateException("Circular reference detected between: " + dependsOnCount.object2IntEntrySet().stream()
+					.map(entry -> entry.getKey().getName() + " (" + entry.getIntValue() + ")").collect(Collectors.joining(", ")));
 			}
 
 			this.uniformOrder = ordered;
@@ -181,41 +172,29 @@ public class CustomUniforms implements FunctionContext {
 			throw new Exception("Duplicated variable: " + name);
 		if (this.inputHolder.containsKey(name))
 			throw new Exception("Variable shadows build in uniform: " + name);
-
 		this.variables.put(name, uniform);
 		this.variablesExpressions.put(name, expression);
 	}
 
-	public void assignTo(LocationalUniformHolder targetHolder) {
-		Object2IntMap<CachedUniform> locations = new Object2IntOpenHashMap<>();
+	public List<CachedUniform> frameUniforms() {
+		return List.copyOf(this.uniformOrder);
+	}
+
+	public void assignTo(BufferUniformHolder targetHolder) {
+		Set<CachedUniform> used = new ObjectOpenHashSet<>();
+
 		for (CachedUniform uniform : this.uniformOrder) {
-			try {
-				OptionalInt location = targetHolder.location(uniform.getName(), Type.convert(uniform.getType()));
-				if (location.isPresent()) {
-					locations.put(uniform, location.getAsInt());
-				}
-			} catch (Exception e) {
-				throw new RuntimeException(uniform.getName(), e);
+			if (targetHolder.bindCachedUniform(uniform)) {
+				used.add(uniform);
 			}
 		}
-		this.locationMap.put(targetHolder, locations);
-	}
 
-	public void mapholderToPass(LocationalUniformHolder holder, Object pass) {
-		locationMap.put(pass, locationMap.remove(holder));
+		this.bufferBindings.put(targetHolder, used);
 	}
-
 
 	public void update() {
 		for (CachedUniform value : this.uniformOrder) {
 			value.update();
-		}
-	}
-
-	public void push(Object pass) {
-		Object2IntMap<CachedUniform> uniforms = this.locationMap.get(pass);
-		if (uniforms != null) {
-			uniforms.forEach(CachedUniform::pushIfChanged);
 		}
 	}
 
@@ -251,12 +230,11 @@ public class CustomUniforms implements FunctionContext {
 
 		// Count the times a pass depends on a uniform
 		// ensures they wont ever be removed
-		for (Object2IntMap<CachedUniform> map : this.locationMap.values()) {
-			for (CachedUniform cachedUniform : map.keySet()) {
-				dependedByCount.mergeInt(cachedUniform, 1, Integer::sum);
+		for (Set<CachedUniform> uniforms : this.bufferBindings.values()) {
+			for (CachedUniform uniform : uniforms) {
+				dependedByCount.mergeInt(uniform, 1, Integer::sum);
 			}
 		}
-
 
 		Set<CachedUniform> unused = new ObjectOpenHashSet<>();
 		for (int i = this.uniformOrder.size() - 1; i >= 0; i--) {
@@ -296,14 +274,9 @@ public class CustomUniforms implements FunctionContext {
 	}
 
 	public static class Builder {
-		final private static Map<String, Type> types = new ImmutableMap.Builder<String, Type>()
-			.put("bool", Type.Boolean)
-			.put("float", Type.Float)
-			.put("int", Type.Int)
-			.put("vec2", VectorType.VEC2)
-			.put("vec3", VectorType.VEC3)
-			.put("vec4", VectorType.VEC4)
-			.build();
+		final private static Map<String, Type> types = new ImmutableMap.Builder<String, Type>().put("bool", Type.Boolean)
+			.put("float", Type.Float).put("int", Type.Int).put("vec2", VectorType.VEC2).put("vec3", VectorType.VEC3)
+			.put("vec4", VectorType.VEC4).build();
 		final Map<String, Variable> variables = new Object2ObjectLinkedOpenHashMap<>();
 
 		public void addVariable(String type, String name, String expression, boolean isUniform) {
@@ -326,16 +299,12 @@ public class CustomUniforms implements FunctionContext {
 			}
 		}
 
-		public CustomUniforms build(
-			CustomUniformFixedInputUniformsHolder inputHolder
-		) {
+		public CustomUniforms build(CustomUniformFixedInputUniformsHolder inputHolder) {
 			return new CustomUniforms(inputHolder, this.variables);
 		}
 
 		@SafeVarargs
-		public final CustomUniforms build(
-			Consumer<UniformHolder>... uniforms
-		) {
+		public final CustomUniforms build(Consumer<UniformHolder>... uniforms) {
 			CustomUniformFixedInputUniformsHolder.Builder inputs = new CustomUniformFixedInputUniformsHolder.Builder();
 			for (Consumer<UniformHolder> uniform : uniforms) {
 				uniform.accept(inputs);

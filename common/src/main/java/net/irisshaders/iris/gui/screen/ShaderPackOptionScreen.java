@@ -27,6 +27,17 @@ public interface ShaderPackOptionScreen {
 
 	Path getDefaultShaderPackOptionsPath();
 
+	// Realtime settings change the live pack's uniforms, so only the real pack screen offers them.
+	default boolean supportsRealtimeSettings() {
+		return false;
+	}
+
+	default void setdraggedButton(AbstractElementWidget<?> widget) {
+	}
+
+	// Option buttons only hear mouse events above them; this tells a dragged slider about any release.
+	void runOnNextMouseRelease(Runnable action);
+
 	static void renderTopLayerQueue() {
 		for (Runnable render : ShaderPackScreen.TOP_LAYER_RENDER_QUEUE) {
 			render.run();

@@ -1,9 +1,10 @@
 package net.irisshaders.iris.shaderpack.properties;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
+import it.unimi.dsi.fastutil.ints.Int2BooleanMap;
+import it.unimi.dsi.fastutil.ints.Int2BooleanMaps;
 import net.irisshaders.iris.gl.blending.AlphaTest;
 import net.irisshaders.iris.gl.blending.BlendModeOverride;
 import net.irisshaders.iris.gl.blending.BufferBlendInformation;
@@ -33,12 +34,12 @@ public class ProgramDirectives {
 	private final Optional<BlendModeOverride> blendModeOverride;
 	private final List<BufferBlendInformation> bufferBlendInformations;
 	private final ImmutableSet<Integer> mipmappedBuffers;
-	private final ImmutableMap<Integer, Boolean> explicitFlips;
+	private final Int2BooleanMap explicitFlips;
 	private boolean unknownDrawBuffers;
 
 	private ProgramDirectives(int[] drawBuffers, ViewportData viewportScale, @Nullable AlphaTest alphaTestOverride,
-							  Optional<BlendModeOverride> blendModeOverride, List<BufferBlendInformation> bufferBlendInformations, ImmutableSet<Integer> mipmappedBuffers,
-							  ImmutableMap<Integer, Boolean> explicitFlips) {
+		Optional<BlendModeOverride> blendModeOverride, List<BufferBlendInformation> bufferBlendInformations,
+		ImmutableSet<Integer> mipmappedBuffers, Int2BooleanMap explicitFlips) {
 		this.drawBuffers = drawBuffers;
 		this.viewportScale = viewportScale;
 		this.alphaTestOverride = alphaTestOverride;
@@ -50,7 +51,7 @@ public class ProgramDirectives {
 	}
 
 	public ProgramDirectives(ProgramSource source, ShaderProperties properties, Set<Integer> supportedRenderTargets,
-							 @Nullable BlendModeOverride defaultBlendOverride) {
+		@Nullable BlendModeOverride defaultBlendOverride) {
 		// DRAWBUFFERS is only detected in the fragment shader source code (.fsh).
 		// If there's no explicit declaration, then by default /* DRAWBUFFERS:0 */ is inferred.
 		// For SEUS v08 and SEUS v10 to work, this will need to be set to 01234567. However, doing this causes
@@ -61,7 +62,8 @@ public class ProgramDirectives {
 		Optional<CommentDirective> optionalDrawbuffersDirective = findDrawbuffersDirective(source.getFragmentSource());
 		Optional<CommentDirective> optionalRendertargetsDirective = findRendertargetsDirective(source.getFragmentSource());
 
-		Optional<CommentDirective> optionalCommentDirective = getAppliedDirective(optionalDrawbuffersDirective, optionalRendertargetsDirective);
+		Optional<CommentDirective> optionalCommentDirective = getAppliedDirective(optionalDrawbuffersDirective,
+			optionalRendertargetsDirective);
 		drawBuffers = optionalCommentDirective.map(commentDirective -> {
 			if (commentDirective.getType() == CommentDirective.Type.DRAWBUFFERS) {
 				return parseDigits(commentDirective.getDirective().toCharArray());
@@ -90,7 +92,7 @@ public class ProgramDirectives {
 			alphaTestOverride = null;
 			blendModeOverride = Optional.ofNullable(defaultBlendOverride);
 			bufferBlendInformations = Collections.emptyList();
-			explicitFlips = ImmutableMap.of();
+			explicitFlips = Int2BooleanMaps.EMPTY_MAP;
 		}
 
 		HashSet<Integer> mipmappedBuffers = new HashSet<>();
@@ -141,12 +143,11 @@ public class ProgramDirectives {
 	}
 
 	private static int[] parseDigitList(String digitListString) {
-		return Arrays.stream(digitListString.split(","))
-			.mapToInt(Integer::parseInt)
-			.toArray();
+		return Arrays.stream(digitListString.split(",")).mapToInt(Integer::parseInt).toArray();
 	}
 
-	private static Optional<CommentDirective> getAppliedDirective(Optional<CommentDirective> optionalDrawbuffersDirective, Optional<CommentDirective> optionalRendertargetsDirective) {
+	private static Optional<CommentDirective> getAppliedDirective(Optional<CommentDirective> optionalDrawbuffersDirective,
+		Optional<CommentDirective> optionalRendertargetsDirective) {
 		if (optionalDrawbuffersDirective.isPresent() && optionalRendertargetsDirective.isPresent()) {
 			if (optionalDrawbuffersDirective.get().getLocation() > optionalRendertargetsDirective.get().getLocation()) {
 				return optionalDrawbuffersDirective;
@@ -193,7 +194,7 @@ public class ProgramDirectives {
 		return mipmappedBuffers;
 	}
 
-	public ImmutableMap<Integer, Boolean> getExplicitFlips() {
+	public Int2BooleanMap getExplicitFlips() {
 		return explicitFlips;
 	}
 }

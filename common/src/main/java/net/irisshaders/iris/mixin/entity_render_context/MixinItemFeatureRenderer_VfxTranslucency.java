@@ -2,9 +2,10 @@ package net.irisshaders.iris.mixin.entity_render_context;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.irisshaders.iris.layer.OuterWrappedRenderType;
+import net.irisshaders.iris.mixinterface.RenderTypeInterface;
 import net.irisshaders.iris.layer.WynncraftVfxRenderStateShard;
 import net.irisshaders.iris.shadows.ShadowRenderingState;
 import net.irisshaders.iris.vertices.ImmediateState;
@@ -74,8 +75,8 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 			&& ImmediateState.capturePhotonTranslucentVfxPipelines
 			&& !ShadowRenderingState.areShadowsCurrentlyBeingRendered()
 			&& renderType != null
-			&& ImmediateState.isWynncraftVfxCandidatePipeline(renderType.pipeline())
-			&& ImmediateState.shouldForceCurrentItemLayerWynnSignal(renderType.pipeline())) {
+			&& ImmediateState.isWynncraftVfxCandidatePipeline(((RenderTypeInterface) renderType).iris$getPipeline())
+			&& ImmediateState.shouldForceCurrentItemLayerWynnSignal(((RenderTypeInterface) renderType).iris$getPipeline())) {
 			// One wrapper per render type: the prepared groups consolidate builders by identity, so a fresh
 			// wrapper per quad would turn every VFX quad into its own draw.
 			renderType = iris$vfxWrappers.computeIfAbsent(renderType,
@@ -102,8 +103,8 @@ public class MixinItemFeatureRenderer_VfxTranslucency {
 				case SPECIAL -> quad.materialInfo().itemGlintSpecialRenderType();
 				default -> quad.materialInfo().itemRenderType();
 			};
-			if (renderType != null && ImmediateState.isWynncraftVfxCandidatePipeline(renderType.pipeline())) {
-				return renderType.pipeline();
+			if (renderType != null && ImmediateState.isWynncraftVfxCandidatePipeline(((RenderTypeInterface) renderType).iris$getPipeline())) {
+				return ((RenderTypeInterface) renderType).iris$getPipeline();
 			}
 		}
 		return null;

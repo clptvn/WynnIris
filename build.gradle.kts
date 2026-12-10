@@ -1,16 +1,16 @@
 
 plugins {
     id("java")
-    id("net.fabricmc.fabric-loom") version("1.17.20") apply(false)
+    id("net.fabricmc.fabric-loom") version("1.19.7") apply(false)
 }
 
-val MINECRAFT_VERSION by extra { "26.3" }
-val NEOFORGE_VERSION by extra { "26.2.0.0-beta" }
-val FABRIC_LOADER_VERSION by extra { "0.19.3" }
-val FABRIC_API_VERSION by extra { "0.160.5+26.3" }
+val MINECRAFT_VERSION by extra { "26.4" }
+val NEOFORGE_VERSION by extra { "26.4.0.0-beta" }
+val FABRIC_LOADER_VERSION by extra { "0.20.1" }
+val FABRIC_API_VERSION by extra { "0.169.2+26.4" }
 
-val SODIUM_DEPENDENCY_FABRIC by extra { "net.caffeinemc:sodium-fabric:0.9.2+mc26.3" }
-val SODIUM_DEPENDENCY_NEO by extra { "net.caffeinemc:sodium-fabric:0.9.2+mc26.3" }
+val SODIUM_DEPENDENCY_FABRIC by extra { "net.caffeinemc:sodium-fabric:0.9.4+mc26.4" }
+val SODIUM_DEPENDENCY_NEO by extra { "net.caffeinemc:sodium-neoforge-mod:0.9.4+mc26.4" }
 
 // This value can be set to null to disable Parchment.
 // TODO: Re-add Parchment
@@ -20,8 +20,8 @@ val PARCHMENT_VERSION by extra { null }
 // merged up to. It's used as the mod version so Fabric/Sodium compatibility checks pass
 // (it must satisfy the Iris range Sodium declares in its own fabric.mod.json).
 // WYNNIRIS_VERSION is our own release counter, used in the jar filename only.
-val WYNNIRIS_VERSION by extra { "1.2.1" }
-val IRIS_BASE_VERSION by extra { "1.11.6" }
+val WYNNIRIS_VERSION by extra { "1.2.3" }
+val IRIS_BASE_VERSION by extra { "1.12.4" }
 val MOD_VERSION by extra { IRIS_BASE_VERSION }
 
 allprojects {

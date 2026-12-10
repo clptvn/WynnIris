@@ -1,5 +1,6 @@
 package net.irisshaders.iris.gui.screen;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.ambience.AmbienceDependency;
@@ -26,7 +27,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -104,11 +104,14 @@ public class AmbiencePresetCreateScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+		int mouseX = guiGraphics.mouseX();
+		int mouseY = guiGraphics.mouseY();
+		float delta = guiGraphics.deltaTracker().getGameTimeDeltaPartialTick(false);
 		notifier.onNewFrame();
 		backgroundInit = 1.0f;
 
-		super.extractRenderState(guiGraphics, mouseX, mouseY, delta);
+		super.extractRenderState(guiGraphics);
 
 		drawCenteredTruncated(guiGraphics, this.title, 8, 0xFFFFFFFF);
 		drawCenteredTruncated(guiGraphics, status == null || status.getString().isBlank() ? SUBTITLE : status, 21, 0xFFFFFFFF);
@@ -260,7 +263,7 @@ public class AmbiencePresetCreateScreen extends Screen {
 			if (transition < 0.02f) {
 				return;
 			}
-			guiGraphics.blit(RenderPipelines.GUI_TEXTURED,
+			guiGraphics.blit(GuiPipeline.TEXTURED,
 				MENU_LIST_BACKGROUND,
 				this.getX(), this.getY(), (float) this.getRight(), (float) (this.getBottom() + (int) this.scrollAmount()), this.getWidth(), this.getHeight(), 32, 32);
 		}
@@ -272,8 +275,8 @@ public class AmbiencePresetCreateScreen extends Screen {
 				return;
 			}
 			int col = ARGB.colorFromFloat(transition, 1.0f, 1.0f, 1.0f);
-			guiGraphics.blit(RenderPipelines.GUI_TEXTURED, CreateWorldScreen.HEADER_SEPARATOR, this.getX(), this.getY() - 2, 0.0F, 0.0F, this.getWidth(), 2, 32, 2, col);
-			guiGraphics.blit(RenderPipelines.GUI_TEXTURED, CreateWorldScreen.FOOTER_SEPARATOR, this.getX(), this.getBottom(), 0.0F, 0.0F, this.getWidth(), 2, 32, 2, col);
+			guiGraphics.blit(GuiPipeline.TEXTURED, CreateWorldScreen.HEADER_SEPARATOR, this.getX(), this.getY() - 2, 0.0F, 0.0F, this.getWidth(), 2, 32, 2, col);
+			guiGraphics.blit(GuiPipeline.TEXTURED, CreateWorldScreen.FOOTER_SEPARATOR, this.getX(), this.getBottom(), 0.0F, 0.0F, this.getWidth(), 2, 32, 2, col);
 		}
 
 		@Override
@@ -303,7 +306,10 @@ public class AmbiencePresetCreateScreen extends Screen {
 		}
 
 		@Override
-		public void extractContent(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, boolean isHovered, float tickDelta) {
+		public void extractContent(GuiGraphicsExtractor guiGraphics, boolean isHovered) {
+			int mouseX = guiGraphics.mouseX();
+			int mouseY = guiGraphics.mouseY();
+			float tickDelta = guiGraphics.deltaTracker().getGameTimeDeltaPartialTick(false);
 			int x = getContentX();
 			int y = getContentY();
 			int entryWidth = getContentWidth();

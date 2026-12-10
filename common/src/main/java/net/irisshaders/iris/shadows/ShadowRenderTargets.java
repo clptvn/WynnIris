@@ -1,41 +1,39 @@
 package net.irisshaders.iris.shadows;
 
 import com.google.common.collect.ImmutableSet;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
+import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.ambience.AmbienceRenderTargetPool;
 import net.irisshaders.iris.features.FeatureFlags;
-import net.irisshaders.iris.gl.IrisRenderSystem;
-import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
+import net.irisshaders.iris.gl.IrisLimits;
 import net.irisshaders.iris.gl.sampler.GlSampler;
-import net.irisshaders.iris.gl.texture.DepthCopyStrategy;
 import net.irisshaders.iris.gl.texture.InternalTextureFormat;
 import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
 import net.irisshaders.iris.shaderpack.properties.PackShadowDirectives;
+import net.irisshaders.iris.targets.ColorAttachmentPlan;
+import net.irisshaders.iris.targets.RenderFramebuffer;
 import net.irisshaders.iris.targets.RenderTarget;
-import org.lwjgl.opengl.GL30C;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 
 public class ShadowRenderTargets {
+	private static final double LN_OF_2 = Math.log(2.0);
 	private final RenderTarget[] targets;
-	private final AmbienceRenderTargetPool.ResourceRef[] targetRefs;
+	private final GpuTextureView[] depthViews;
 	private final PackShadowDirectives shadowDirectives;
-	private final AmbienceRenderTargetPool ambiencePool;
-	private final AmbienceRenderTargetPool.Allocation ambienceAllocation;
 	private final GpuTexture mainDepth;
 	private final GpuTexture noTranslucents;
-	private final AmbienceRenderTargetPool.ResourceRef depthCopiesRef;
-	private final GlFramebuffer depthSourceFb;
-	private final GlFramebuffer noTranslucentsDestFb;
+	private final RenderFramebuffer depthSourceFb;
+	private final RenderFramebuffer noTranslucentsDestFb;
 	private final boolean[] flipped;
-
-	private final List<GlFramebuffer> ownedFramebuffers;
+	private final List<RenderFramebuffer> ownedFramebuffers;
 	private final int resolution;
 	private final boolean[] hardwareFiltered;
 	private final boolean[] mipped;
@@ -44,20 +42,34 @@ public class ShadowRenderTargets {
 	private final IntList buffersToBeCleared;
 	private final int size;
 	private boolean fullClearRequired;
-	private boolean translucentDepthDirty;
+	// Ambience profile pipelines share shadow targets through the pool; these refs release them on destroy.
+	private final AmbienceRenderTargetPool ambiencePool;
+	private final AmbienceRenderTargetPool.Allocation ambienceAllocation;
+	private final AmbienceRenderTargetPool.ResourceRef[] targetRefs;
+	private final AmbienceRenderTargetPool.ResourceRef depthCopiesRef;
 
 	public ShadowRenderTargets(WorldRenderingPipeline pipeline, int resolution, PackShadowDirectives shadowDirectives) {
 		this(pipeline, resolution, shadowDirectives, null, null);
 	}
 
-	public ShadowRenderTargets(WorldRenderingPipeline pipeline, int resolution, PackShadowDirectives shadowDirectives, AmbienceRenderTargetPool ambiencePool, AmbienceRenderTargetPool.Allocation ambienceAllocation) {
-		this.shadowDirectives = shadowDirectives;
-		this.ambiencePool = ambiencePool;
-		this.ambienceAllocation = ambienceAllocation;
+	public ShadowRenderTargets(WorldRenderingPipeline pipeline, int resolution, PackShadowDirectives shadowDirectives,
+		AmbienceRenderTargetPool ambiencePool, AmbienceRenderTargetPool.Allocation ambienceAllocation) {
+		this(pipeline.hasFeature(FeatureFlags.HIGHER_SHADOWCOLOR), resolution, shadowDirectives, ambiencePool, ambienceAllocation);
+	}
+
+	public ShadowRenderTargets(boolean higherShadowColor, int resolution, PackShadowDirectives shadowDirectives) {
+		this(higherShadowColor, resolution, shadowDirectives, null, null);
+	}
+
+	public ShadowRenderTargets(boolean higherShadowColor, int resolution, PackShadowDirectives shadowDirectives,
+		AmbienceRenderTargetPool ambiencePool, AmbienceRenderTargetPool.Allocation ambienceAllocation) {
 		if (ambiencePool != null && ambienceAllocation == null) {
 			throw new IllegalArgumentException("Pooled shadow render targets require an ambience allocation owner");
 		}
-		this.size = pipeline.hasFeature(FeatureFlags.HIGHER_SHADOWCOLOR) ? PackShadowDirectives.MAX_SHADOW_COLOR_BUFFERS_IRIS : PackShadowDirectives.MAX_SHADOW_COLOR_BUFFERS_OF;
+		this.ambiencePool = ambiencePool;
+		this.ambienceAllocation = ambienceAllocation;
+		this.shadowDirectives = shadowDirectives;
+		this.size = higherShadowColor ? PackShadowDirectives.MAX_SHADOW_COLOR_BUFFERS_IRIS : PackShadowDirectives.MAX_SHADOW_COLOR_BUFFERS_OF;
 		targets = new RenderTarget[size];
 		targetRefs = new AmbienceRenderTargetPool.ResourceRef[size];
 		formats = new InternalTextureFormat[size];
@@ -78,16 +90,22 @@ public class ShadowRenderTargets {
 		}
 
 		if (ambiencePool == null) {
-			this.mainDepth = RenderSystem.getDevice().createTexture("Shadow Map", GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.D32_FLOAT, resolution, resolution, 1, this.mipped[0] ? log2(resolution) : 1);
-			this.noTranslucents = RenderSystem.getDevice().createTexture("Shadow Map / Opaque", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.D32_FLOAT, resolution, resolution, 1, this.mipped[1] ? log2(resolution) : 1);
+			this.mainDepth = RenderSystem.getDevice().createTexture("Shadow Map",
+				GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
+				GpuFormat.D32_FLOAT, resolution, resolution, 1, this.mipped[0] ? log2(resolution) + 1 : 1);
+			this.noTranslucents = RenderSystem.getDevice().createTexture("Shadow Map / Opaque",
+				GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.D32_FLOAT,
+				resolution, resolution, 1, this.mipped[1] ? log2(resolution) + 1 : 1);
 			this.depthCopiesRef = null;
 		} else {
-			AmbienceRenderTargetPool.AcquiredDepthCopies acquired = ambiencePool.acquireShadowDepthCopies(ambienceAllocation, resolution, this.mipped[0], this.mipped[1]);
+			AmbienceRenderTargetPool.AcquiredDepthCopies acquired = ambiencePool.acquireShadowDepthCopies(ambienceAllocation, resolution,
+				this.mipped[0], this.mipped[1]);
 			this.mainDepth = acquired.copies().first();
 			this.noTranslucents = acquired.copies().second();
 			this.depthCopiesRef = acquired.ref();
 		}
-		// TODO: linear filtered shadow maps
+		this.depthViews = new GpuTextureView[]{RenderSystem.getDevice().createTextureView(
+			this.mainDepth), RenderSystem.getDevice().createTextureView(this.noTranslucents)};
 
 		// NB: Make sure all buffers are cleared so that they don't contain undefined
 		// data. Otherwise very weird things can happen.
@@ -97,12 +115,7 @@ public class ShadowRenderTargets {
 
 		this.noTranslucentsDestFb = createFramebufferWritingToMain(new int[]{0});
 		this.noTranslucentsDestFb.addDepthAttachment(this.noTranslucents);
-
-		this.translucentDepthDirty = true;
-		boolean shouldRefresh = false;
 	}
-
-	private static final double LN_OF_2 = Math.log(2.0);
 
 	public static int log2(int val) {
 		return (int) Math.floor(Math.log(val) / LN_OF_2);
@@ -118,7 +131,7 @@ public class ShadowRenderTargets {
 	}
 
 	public void destroy() {
-		for (GlFramebuffer owned : ownedFramebuffers) {
+		for (RenderFramebuffer owned : this.ownedFramebuffers) {
 			owned.destroy();
 		}
 
@@ -127,6 +140,11 @@ public class ShadowRenderTargets {
 				target.destroy();
 			}
 		}
+
+		for (var view : this.depthViews) {
+			view.close();
+		}
+
 		for (int i = 0; i < targetRefs.length; i++) {
 			if (targetRefs[i] != null) {
 				targetRefs[i].close();
@@ -142,8 +160,31 @@ public class ShadowRenderTargets {
 		}
 	}
 
+	public void forceFullClear() {
+		fullClearRequired = true;
+	}
+
+	public int maxDrawBuffers() {
+		return IrisLimits.maxColorAttachments();
+	}
+
+	public GpuTextureView getDepthTextureView(int index) {
+		return this.depthViews[index];
+	}
+
 	public int getRenderTargetCount() {
 		return targets.length;
+	}
+
+	public int[] getDrawBuffers(int[] drawBuffers) {
+		for (int buffer : drawBuffers) {
+			if (buffer >= this.getRenderTargetCount()) {
+				// Some packs rely on OptiFine ignoring invalid DRAWBUFFERS in shadow shaders.
+				return new int[]{0, 1};
+			}
+		}
+
+		return drawBuffers;
 	}
 
 	public RenderTarget get(int index) {
@@ -158,6 +199,11 @@ public class ShadowRenderTargets {
 	 * @return The existing or a new render target, if no existing one exists
 	 */
 	public RenderTarget getOrCreate(int index) {
+		if (index < 0 || index >= this.size) {
+			throw new IllegalArgumentException(
+				"invalid shadowcolor index " + index + " (limit " + this.size + "). Shadowcolor2-7 requires the HIGHER_SHADOWCOLOR feature flag.");
+		}
+
 		if (targets[index] != null) {
 			return targets[index];
 		}
@@ -167,30 +213,16 @@ public class ShadowRenderTargets {
 	}
 
 	private void create(int index) {
-		if (index > size) {
-			throw new IllegalStateException("Tried to access buffer higher than allowed limit of " + size + "! If you're trying to use shadowcolor2-7, you need to activate it's feature flag!");
-		}
-
-
-		PackShadowDirectives.SamplingSettings settings = shadowDirectives.getColorSamplingSettings().computeIfAbsent(index, i -> new PackShadowDirectives.SamplingSettings());
+		PackShadowDirectives.SamplingSettings settings = shadowDirectives.getColorSamplingSettings()
+			.computeIfAbsent(index, i -> new PackShadowDirectives.SamplingSettings());
 		if (ambiencePool == null) {
-			targets[index] = RenderTarget.builder().setDimensions(resolution, resolution)
-				.setInternalFormat(settings.getFormat())
-				.setName("shadowcolor" + index)
-				.setPixelFormat(settings.getFormat().getPixelFormat()).build();
+			targets[index] = RenderTarget.builder().setDimensions(resolution, resolution).setInternalFormat(settings.getFormat())
+				.setName("shadowcolor" + index).setPixelFormat(settings.getFormat().getPixelFormat()).build();
 		} else {
 			AmbienceRenderTargetPool.AcquiredRenderTarget acquired = ambiencePool.acquireShadowColorTarget(ambienceAllocation, index, resolution,
 				settings.getFormat(), settings.getFormat().getPixelFormat());
-			RenderTarget previousTarget = targets[index];
-			AmbienceRenderTargetPool.ResourceRef previousRef = targetRefs[index];
 			targets[index] = acquired.target();
 			targetRefs[index] = acquired.ref();
-			if (previousTarget != null) {
-				previousTarget.destroy();
-			}
-			if (previousRef != null) {
-				previousRef.close();
-			}
 		}
 		formats[index] = settings.getFormat();
 		if (settings.getClear()) {
@@ -205,9 +237,7 @@ public class ShadowRenderTargets {
 	}
 
 	public void createIfEmpty(int index) {
-		if (targets[index] == null) {
-			create(index);
-		}
+		this.getOrCreate(index);
 	}
 
 	public int getResolution() {
@@ -222,21 +252,13 @@ public class ShadowRenderTargets {
 		return noTranslucents;
 	}
 
-	public GlFramebuffer getDepthSourceFb() {
+	public RenderFramebuffer getDepthSourceFb() {
 		return depthSourceFb;
 	}
 
 	public void copyPreTranslucentDepth() {
-		if (translucentDepthDirty) {
-			translucentDepthDirty = false;
-			IrisRenderSystem.blitFramebuffer(depthSourceFb.getId(), noTranslucentsDestFb.getId(), 0, 0, resolution, resolution,
-				0, 0, resolution, resolution,
-				GL30C.GL_DEPTH_BUFFER_BIT,
-				GL30C.GL_NEAREST);
-		} else {
-			DepthCopyStrategy.fastest(false).copy(depthSourceFb, mainDepth.iris$getGlId(), noTranslucentsDestFb, noTranslucents.iris$getGlId(),
-				resolution, resolution);
-		}
+		RenderSystem.getDevice().createCommandEncoder()
+			.copyTextureToTexture(this.mainDepth, this.noTranslucents, 0, 0, 0, 0, 0, this.resolution, this.resolution);
 	}
 
 	public boolean isFullClearRequired() {
@@ -247,16 +269,11 @@ public class ShadowRenderTargets {
 		fullClearRequired = false;
 	}
 
-	public void forceFullClear() {
-		fullClearRequired = true;
-		translucentDepthDirty = true;
-	}
-
-	public GlFramebuffer createFramebufferWritingToMain(int[] drawBuffers) {
+	public RenderFramebuffer createFramebufferWritingToMain(int[] drawBuffers) {
 		return createFullFramebuffer(false, drawBuffers);
 	}
 
-	public GlFramebuffer createFramebufferWritingToAlt(int[] drawBuffers) {
+	public RenderFramebuffer createFramebufferWritingToAlt(int[] drawBuffers) {
 		return createFullFramebuffer(true, drawBuffers);
 	}
 
@@ -272,49 +289,49 @@ public class ShadowRenderTargets {
 		return inverted.build();
 	}
 
-	private GlFramebuffer createEmptyFramebuffer() {
-		GlFramebuffer framebuffer = new GlFramebuffer();
+	private RenderFramebuffer createEmptyFramebuffer() {
+		RenderFramebuffer framebuffer = new RenderFramebuffer();
 		ownedFramebuffers.add(framebuffer);
 
 		framebuffer.addDepthAttachment(mainDepth);
 
 		// NB: Before OpenGL 3.0, all framebuffers are required to have a color
 		// attachment no matter what.
-		framebuffer.addColorAttachment(0, get(0).getMainTexture());
-		framebuffer.noDrawBuffers();
+		framebuffer.addColorAttachment(0, this.getOrCreate(0), false);
+		framebuffer.disableDrawBuffers();
 
 		return framebuffer;
 	}
 
-	public GlFramebuffer createDHFramebuffer(ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
+	public RenderFramebuffer createDHFramebuffer(ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
 		if (drawBuffers.length == 0) {
 			return createEmptyFramebuffer();
 		}
 
 		ImmutableSet<Integer> stageWritesToMain = invert(stageWritesToAlt, drawBuffers);
 
-		GlFramebuffer framebuffer = createColorFramebuffer(stageWritesToMain, drawBuffers);
+		RenderFramebuffer framebuffer = this.createColorFramebuffer(stageWritesToMain, drawBuffers);
 
 		framebuffer.addDepthAttachment(mainDepth);
 
 		return framebuffer;
 	}
 
-	public GlFramebuffer createShadowFramebuffer(ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
+	public RenderFramebuffer createShadowFramebuffer(ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
 		if (drawBuffers.length == 0) {
 			return createEmptyFramebuffer();
 		}
 
 		ImmutableSet<Integer> stageWritesToMain = invert(stageWritesToAlt, drawBuffers);
 
-		GlFramebuffer framebuffer = createColorFramebuffer(stageWritesToMain, drawBuffers);
+		RenderFramebuffer framebuffer = this.createColorFramebuffer(stageWritesToMain, drawBuffers);
 
 		framebuffer.addDepthAttachment(mainDepth);
 
 		return framebuffer;
 	}
 
-	private GlFramebuffer createFullFramebuffer(boolean clearsAlt, int[] drawBuffers) {
+	private RenderFramebuffer createFullFramebuffer(boolean clearsAlt, int[] drawBuffers) {
 		if (drawBuffers.length == 0) {
 			return createEmptyFramebuffer();
 		}
@@ -328,20 +345,21 @@ public class ShadowRenderTargets {
 		return createColorFramebufferWithDepth(stageWritesToMain, drawBuffers);
 	}
 
-	public GlFramebuffer createColorFramebufferWithDepth(ImmutableSet<Integer> stageWritesToMain, int[] drawBuffers) {
-		GlFramebuffer framebuffer = createColorFramebuffer(stageWritesToMain, drawBuffers);
+	public RenderFramebuffer createColorFramebufferWithDepth(ImmutableSet<Integer> stageWritesToMain, int[] drawBuffers) {
+		RenderFramebuffer framebuffer = this.createColorFramebuffer(stageWritesToMain, drawBuffers);
 
 		framebuffer.addDepthAttachment(mainDepth);
 
 		return framebuffer;
 	}
 
-	public GlFramebuffer createColorFramebuffer(ImmutableSet<Integer> stageWritesToMain, int[] drawBuffers) {
+	public RenderFramebuffer createColorFramebuffer(ImmutableSet<Integer> stageWritesToMain, int[] drawBuffers) {
 		if (drawBuffers.length == 0) {
 			throw new IllegalArgumentException("Framebuffer must have at least one color buffer");
 		}
 
-		GlFramebuffer framebuffer = new GlFramebuffer();
+		drawBuffers = this.getDrawBuffers(drawBuffers);
+		RenderFramebuffer framebuffer = new RenderFramebuffer();
 		ownedFramebuffers.add(framebuffer);
 
 		int[] actualDrawBuffers = new int[drawBuffers.length];
@@ -349,31 +367,37 @@ public class ShadowRenderTargets {
 		for (int i = 0; i < drawBuffers.length; i++) {
 			actualDrawBuffers[i] = i;
 
-			if (drawBuffers[i] >= getRenderTargetCount()) {
-				// If a shader is using an invalid drawbuffer, they're most likely relying on the Optifine behavior of ignoring DRAWBUFFERS in the shadow pass.
-				// We need to fix this for them, since apparantly this is a common issue.
-				// Iris.logger.warn("Invalid framebuffer was attempted to be created! Forcing a framebuffer with DRAWBUFFERS 01 for shadow.");
-				ownedFramebuffers.remove(framebuffer);
-				framebuffer.destroy();
-				return createColorFramebuffer(stageWritesToMain, new int[]{0, 1});
-			}
-
 			RenderTarget target = this.getOrCreate(drawBuffers[i]);
-
-			int textureId = stageWritesToMain.contains(drawBuffers[i]) ? target.getMainTexture() : target.getAltTexture();
-
-			framebuffer.addColorAttachment(i, textureId);
+			framebuffer.addColorAttachment(i, target, !stageWritesToMain.contains(drawBuffers[i]));
 		}
 
-		framebuffer.drawBuffers(actualDrawBuffers);
-		framebuffer.readBuffer(0);
+		framebuffer.setDrawBuffers(actualDrawBuffers);
 
-		int status = framebuffer.getStatus();
-		if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
-			throw new IllegalStateException("Unexpected error while creating framebuffer");
-		}
+		framebuffer.validateAttachments();
 
 		return framebuffer;
+	}
+
+	public RenderFramebuffer createMergedFramebuffer(ColorAttachmentPlan plan) {
+		RenderFramebuffer framebuffer = new RenderFramebuffer();
+
+		try {
+			for (int i = 0; i < plan.targets().size(); i++) {
+				var target = plan.targets().get(i);
+				framebuffer.addColorAttachment(i, this.getOrCreate(target.index()), target.alt());
+			}
+
+			framebuffer.setDrawBuffers(IntStream.range(0, plan.targets().size()).toArray());
+			framebuffer.addDepthAttachment(this.mainDepth);
+			framebuffer.validateAttachments();
+			this.ownedFramebuffers.add(framebuffer);
+
+			return framebuffer;
+		} catch (RuntimeException | Error failure) {
+			framebuffer.destroy();
+
+			throw failure;
+		}
 	}
 
 	public int getColorTextureId(int i) {
@@ -405,6 +429,28 @@ public class ShadowRenderTargets {
 
 	public IntList getBuffersToBeCleared() {
 		return buffersToBeCleared;
+	}
+
+	public void generateMipmaps() {
+		for (int i = 0; i < 2; i++) {
+			if (this.mipped[i]) {
+				Iris.getRenderBackend().generateDepthMips(i == 0 ? this.mainDepth : this.noTranslucents);
+			}
+		}
+
+		for (int i = 0; i < this.targets.length; i++) {
+			var target = this.targets[i];
+
+			if (target == null) {
+				continue;
+			}
+
+			var settings = this.shadowDirectives.getColorSamplingSettings().get(i);
+
+			if (settings != null && settings.getMipmap()) {
+				target.generateMipmaps(false);
+			}
+		}
 	}
 
 	public GlSampler getSamplerFor(int i) {

@@ -1,6 +1,6 @@
 package net.irisshaders.iris.api.v0;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 
 import java.nio.ByteBuffer;
 import java.util.function.IntFunction;
@@ -28,6 +28,8 @@ public interface IrisApi {
 	 * @return The current minor revision. Currently, revision 2.
 	 */
 	int getMinorApiRevision();
+
+	boolean supportsMultiBackend();
 
 	/**
 	 * Checks whether a shader pack is currently in use and being used

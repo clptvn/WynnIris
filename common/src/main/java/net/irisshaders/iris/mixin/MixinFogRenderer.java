@@ -19,7 +19,6 @@ import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.material.FogType;
-import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -49,8 +48,9 @@ public class MixinFogRenderer {
 	@Unique
 	private static ResourceKey<net.minecraft.world.level.Level> iris$lastDimension = null;
 	@Inject(method = "setupFog", at = @At("HEAD"))
-	private void iris$setupLegacyWaterFog(Camera camera, int i, DeltaTracker deltaTracker, float f, ClientLevel clientLevel, CallbackInfoReturnable<FogData> cir) {
-		if (camera.getFluidInCamera() == FogType.WATER) {
+	private void iris$setupLegacyWaterFog(Camera camera, int renderDistanceInChunks, DeltaTracker deltaTracker, float darkenWorldAmount,
+		ClientLevel level, boolean shouldCreateBossFog, CallbackInfoReturnable<FogData> cir) {
+		if (camera.getFogType() == FogType.WATER) {
 			Entity entity = camera.entity();
 
 			float density = 0.05F;
@@ -72,7 +72,8 @@ public class MixinFogRenderer {
 	}
 
 	@Inject(method = "setupFog", at = @At("RETURN"))
-	private void render(Camera camera, int i, DeltaTracker deltaTracker, float f, ClientLevel clientLevel, CallbackInfoReturnable<FogData> cir) {
+	private void render(Camera camera, int i, DeltaTracker deltaTracker, float f, ClientLevel clientLevel,
+		boolean shouldCreateBossFog, CallbackInfoReturnable<FogData> cir) {
 		float rawR = cir.getReturnValue().color.x;
 		float rawG = cir.getReturnValue().color.y;
 		float rawB = cir.getReturnValue().color.z;
@@ -97,7 +98,7 @@ public class MixinFogRenderer {
 			iris$lastFrameNanos = 0L;
 		}
 		try {
-			if (sunTintActive && camera.getFluidInCamera() == FogType.NONE) {
+			if (sunTintActive && camera.getFogType() == FogType.NONE) {
 				float tickDelta = CapturedRenderingState.INSTANCE.getTickDelta();
 				org.joml.Vector3fc rawBiome = camera.attributeProbe().getValue(EnvironmentAttributes.FOG_COLOR, tickDelta);
 				float pureR = rawBiome.x();

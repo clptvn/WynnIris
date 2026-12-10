@@ -21,7 +21,7 @@ import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.irisshaders.iris.helpers.WynnDynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.EquipmentAssetManager;
 import net.minecraft.client.resources.model.EquipmentClientInfo;
@@ -956,9 +956,7 @@ public final class WynncraftMountArmorOverlay {
 	private static ArmorTextureLayer iris$registerArmorTexture(Minecraft minecraft, String layer, NativeImage image, int effectId, int overlayAlpha) {
 		NativeImage sourceCopy = iris$isDynamicBaseEffect(effectId) && !iris$usesShaderOverlayEffect(effectId) ? iris$copyImage(image) : null;
 		Identifier id = iris$nextLayerId(layer);
-		DynamicTexture texture = new DynamicTexture(() -> "wynn_mount_armor_" + layer, image);
-		minecraft.getTextureManager().register(id, texture);
-		texture.upload();
+		WynnDynamicTexture texture = WynnDynamicTexture.register(id, () -> "wynn_mount_armor_" + layer, image);
 		return new ArmorTextureLayer(id, RenderTypes.entityTranslucent(id), image, texture, sourceCopy, effectId, iris$overlaySignalColor(overlayAlpha));
 	}
 
@@ -993,9 +991,7 @@ public final class WynncraftMountArmorOverlay {
 		NativeImage image = new NativeImage(source.getWidth(), source.getHeight(), true);
 		image.fillRect(0, 0, image.getWidth(), image.getHeight(), 0);
 		Identifier id = iris$nextLayerId(layer + "_glint");
-		DynamicTexture texture = new DynamicTexture(() -> "wynn_mount_armor_" + layer + "_glint", image);
-		minecraft.getTextureManager().register(id, texture);
-		texture.upload();
+		WynnDynamicTexture texture = WynnDynamicTexture.register(id, () -> "wynn_mount_armor_" + layer + "_glint", image);
 		return new DynamicGlintLayer(id, RenderTypes.entityTranslucent(id), sourceCopy, image, texture, effectId);
 	}
 
@@ -1616,7 +1612,7 @@ public final class WynncraftMountArmorOverlay {
 			return;
 		}
 
-		minecraft.getTextureManager().release(layer.id);
+		layer.texture.release();
 		if (layer.source != null) {
 			layer.source.close();
 		}
@@ -1627,7 +1623,7 @@ public final class WynncraftMountArmorOverlay {
 			return;
 		}
 
-		minecraft.getTextureManager().release(layer.id);
+		layer.texture.release();
 		layer.source.close();
 	}
 
@@ -1771,13 +1767,13 @@ public final class WynncraftMountArmorOverlay {
 		private final Identifier id;
 		private final RenderType renderType;
 		private final NativeImage image;
-		private final DynamicTexture texture;
+		private final WynnDynamicTexture texture;
 		private final NativeImage source;
 		private final int effectId;
 		private final int color;
 		private int lastFrame = -1;
 
-		private ArmorTextureLayer(Identifier id, RenderType renderType, NativeImage image, DynamicTexture texture,
+		private ArmorTextureLayer(Identifier id, RenderType renderType, NativeImage image, WynnDynamicTexture texture,
 								  NativeImage source, int effectId, int color) {
 			this.id = id;
 			this.renderType = renderType;
@@ -1794,11 +1790,11 @@ public final class WynncraftMountArmorOverlay {
 		private final RenderType renderType;
 		private final NativeImage source;
 		private final NativeImage image;
-		private final DynamicTexture texture;
+		private final WynnDynamicTexture texture;
 		private final int effectId;
 		private int lastFrame = -1;
 
-		private DynamicGlintLayer(Identifier id, RenderType renderType, NativeImage source, NativeImage image, DynamicTexture texture, int effectId) {
+		private DynamicGlintLayer(Identifier id, RenderType renderType, NativeImage source, NativeImage image, WynnDynamicTexture texture, int effectId) {
 			this.id = id;
 			this.renderType = renderType;
 			this.source = source;

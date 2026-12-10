@@ -35,6 +35,16 @@ public enum DepthBufferFormat {
 		return Objects.requireNonNullElse(format, DepthBufferFormat.DEPTH32F);
 	}
 
+	public static DepthBufferFormat fromMojang(GpuFormat format) {
+		for (var depth : values()) {
+			if (depth.toMojang() == format) {
+				return depth;
+			}
+		}
+
+		throw new IllegalArgumentException("unsupported depth format: " + format);
+	}
+
 	public int getGlInternalFormat() {
 		return switch (this) {
 			case DEPTH16 -> GL30C.GL_DEPTH_COMPONENT16;

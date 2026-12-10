@@ -65,10 +65,13 @@ public class AmbienceProfileRenameScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+		int mouseX = guiGraphics.mouseX();
+		int mouseY = guiGraphics.mouseY();
+		float delta = guiGraphics.deltaTracker().getGameTimeDeltaPartialTick(false);
 		notifier.onNewFrame();
 		backgroundInit = 1.0f;
-		super.extractRenderState(guiGraphics, mouseX, mouseY, delta);
+		super.extractRenderState(guiGraphics);
 		drawCenteredTruncated(guiGraphics, this.title, 8, 0xFFFFFFFF);
 		drawCenteredTruncated(guiGraphics, status == null || status.getString().isBlank() ? Component.literal(profileId).withStyle(ChatFormatting.GRAY) : status, 21, 0xFFFFFFFF);
 		guiGraphics.text(this.font, Component.translatable("options.iris.wynncraftAmbienceProfileName"), this.nameBox.getX(), 58, 0xFFCCCCCC);

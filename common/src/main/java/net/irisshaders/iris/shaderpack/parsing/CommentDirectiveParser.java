@@ -19,10 +19,6 @@ public class CommentDirectiveParser {
 	// Directives take the following form:
 	// /* KEY:VALUE */
 
-	private CommentDirectiveParser() {
-		// cannot be constructed
-	}
-
 	public static Optional<CommentDirective> findDirective(String haystack, CommentDirective.Type type) {
 		String needle = type.name();
 		String prefix = needle + ":";
@@ -131,13 +127,10 @@ public class CommentDirectiveParser {
 			});
 
 			test("multi-line", Optional.of("It works"), () -> {
-				String lines =
-					"""
-						/* Here's a random comment line */
-						/* RENDERTARGETS:Duplicate handling? */
-						""" +
-						"uniform sampler2D test;\n" +
-						"/* RENDERTARGETS:Duplicate handling within a line? */ Let's see /* RENDERTARGETS:It works */\n";
+				String lines = """
+					/* Here's a random comment line */
+					/* RENDERTARGETS:Duplicate handling? */
+					""" + "uniform sampler2D test;\n" + "/* RENDERTARGETS:Duplicate handling within a line? */ Let's see /* RENDERTARGETS:It works */\n";
 
 				return CommentDirectiveParser.findDirective(lines, CommentDirective.Type.RENDERTARGETS).map(CommentDirective::getDirective);
 			});

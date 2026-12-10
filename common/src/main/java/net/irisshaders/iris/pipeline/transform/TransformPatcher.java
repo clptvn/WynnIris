@@ -16,6 +16,8 @@ import io.github.douira.glsl_transformer.token_filter.ChannelFilter;
 import io.github.douira.glsl_transformer.token_filter.TokenChannel;
 import io.github.douira.glsl_transformer.token_filter.TokenFilter;
 import io.github.douira.glsl_transformer.util.LRUCache;
+import it.unimi.dsi.fastutil.ints.Int2IntMap;
+import it.unimi.dsi.fastutil.ints.Int2IntMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.gl.IrisLimits;
@@ -25,6 +27,7 @@ import net.irisshaders.iris.gl.shader.ShaderType;
 import net.irisshaders.iris.gl.state.ShaderAttributeInputs;
 import net.irisshaders.iris.gl.texture.TextureType;
 import net.irisshaders.iris.helpers.Tri;
+import net.irisshaders.iris.pipeline.GraphicsBackend;
 import net.irisshaders.iris.pipeline.transform.parameter.ComputeParameters;
 import net.irisshaders.iris.pipeline.transform.parameter.DHParameters;
 import net.irisshaders.iris.pipeline.transform.parameter.Parameters;
@@ -46,7 +49,13 @@ import net.irisshaders.iris.pipeline.transform.transformer.TextureTransformer;
 import net.irisshaders.iris.pipeline.transform.transformer.VanillaCoreTransformer;
 import net.irisshaders.iris.pipeline.transform.transformer.VanillaTransformer;
 import net.irisshaders.iris.shaderpack.loading.ProgramId;
+import net.irisshaders.iris.pipeline.transform.vulkan.VulkanResourceTransformer;
+import net.irisshaders.iris.pipeline.transform.vulkan.VulkanShaderPatcher;
+import net.irisshaders.iris.samplers.ProgramSamplers;
+import net.irisshaders.iris.samplers.SamplerBindingPlan;
 import net.irisshaders.iris.shaderpack.texture.TextureStage;
+import net.irisshaders.iris.targets.ColorAttachmentPlan;
+import net.irisshaders.iris.uniforms.buffer.DrawUniforms;
 import org.antlr.v4.runtime.Token;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -82,14 +91,15 @@ public class TransformPatcher {
 		@Override
 		public boolean isTokenAllowed(Token token) {
 			if (!super.isTokenAllowed(token)) {
-				throw new IllegalArgumentException("Unparsed preprocessor directives such as '" + token.getText()
-					+ "' may not be present at this stage of shader processing!");
+				throw new IllegalArgumentException(
+					"Unparsed preprocessor directives such as '" + token.getText() + "' may not be present at this stage of shader processing!");
 			}
 			return true;
 		}
 	};
 	private static final boolean useCache = true;
 	private static final Map<CacheKey, Map<PatchShaderType, String>> cache = new LRUCache<>(400);
+	private static final Map<ProgramCacheKey, PatchedShader> programCache = new LRUCache<>(256);
 	private static final List<String> internalPrefixes = List.of("iris_", "irisMain", "moj_import");
 	private static final Pattern versionPattern = Pattern.compile("#version\\s+(\\d+)", Pattern.DOTALL);
 	private static final EnumASTTransformer<Parameters, PatchShaderType> transformer;
@@ -128,23 +138,19 @@ public class TransformPatcher {
 				Root root = tree.getRoot();
 
 				// check for illegal references to internal Iris shader interfaces
-				internalPrefixes.stream()
-					.flatMap(root.getPrefixIdentifierIndex()::prefixQueryFlat)
-					.findAny()
-					.ifPresent(id -> {
-						throw new IllegalArgumentException(
-							"Detected a potential reference to unstable and internal Iris shader interfaces (iris_, irisMain and moj_import). This isn't currently supported. Violation: "
-								+ id.getName() + ". See debugging.md for more information.");
-					});
+				internalPrefixes.stream().flatMap(root.getPrefixIdentifierIndex()::prefixQueryFlat).findAny().ifPresent(id -> {
+					throw new IllegalArgumentException("unsupported internal shader reference: " + id.getName());
+				});
 
 				root.indexBuildSession(() -> {
 					VersionStatement versionStatement = tree.getVersionStatement();
 					if (versionStatement == null) {
-						throw new IllegalStateException("Missing the version statement!");
+						throw new IllegalStateException("missing shader version");
 					}
 					Profile profile = versionStatement.profile;
 					Version version = versionStatement.version;
-					if (Objects.requireNonNull(parameters.patch) == Patch.COMPUTE) {// we can assume the version is at least 400 because it's a compute shader
+					if (Objects.requireNonNull(
+						parameters.patch) == Patch.COMPUTE) {// we can assume the version is at least 400 because it's a compute shader
 						versionStatement.profile = Profile.CORE;
 						CommonTransformer.transform(transformer, tree, root, parameters, true);
 					} else {// handling of Optifine's special core profile mode
@@ -203,31 +209,32 @@ public class TransformPatcher {
 							}
 						}
 					}
+					CommonTransformer.transformTextureFunctions(transformer, root);
 					GlintTransformer.transform(transformer, tree, root, parameters);
-					TextureTransformer.transform(transformer, tree, root,
-						parameters.getTextureStage(), parameters.getTextureMap());
+					TextureTransformer.transform(transformer, tree, root, parameters.getTextureStage(), parameters.getTextureMap());
 					CommonTransformer.transformDepth(transformer, tree, root, parameters);
 					CompatibilityTransformer.transformEach(transformer, tree, root, parameters);
 				});
 			}
 
+			if (parameters.patch == Patch.DH_TERRAIN) {
+				DHTerrainTransformer.transformGrouped(transformer, trees);
+			}
 			GlintTransformer.transformGrouped(transformer, trees, parameters);
 
 			// the compatibility transformer does a grouped transformation
 			CompatibilityTransformer.transformGrouped(transformer, trees, parameters);
 
 			if (IrisLimits.VK_CONFORMANCE) {
-				LayoutTransformer.transformGrouped(transformer, trees, parameters);
+				LayoutTransformer.transformGrouped(transformer, trees, true);
+				VulkanResourceTransformer.transform(transformer, trees);
 			}
 			CommonTransformer.transformDepthPosition(transformer, trees, parameters);
 		});
 		transformer.setTokenFilter(parseTokenFilter);
 	}
 
-	private static Map<PatchShaderType, String> transformInternal(
-		String name,
-		Map<PatchShaderType, String> inputs,
-		Parameters parameters) {
+	private static Map<PatchShaderType, String> transformInternal(String name, Map<PatchShaderType, String> inputs, Parameters parameters) {
 		try {
 			// set shader name
 			parameters.name = name;
@@ -239,8 +246,8 @@ public class TransformPatcher {
 		}
 	}
 
-	private static Map<PatchShaderType, String> transform(String name, String vertex, String geometry, String tessControl, String tessEval, String fragment,
-														  Parameters parameters) {
+	private static Map<PatchShaderType, String> transform(String name, String vertex, String geometry, String tessControl, String tessEval,
+		String fragment, Parameters parameters) {
 		// stop if all are null
 		if (vertex == null && geometry == null && tessControl == null && tessEval == null && fragment == null) {
 			return null;
@@ -304,6 +311,30 @@ public class TransformPatcher {
 		return result;
 	}
 
+	public static PatchedShader patchProgram(String name, Map<PatchShaderType, String> sources, ProgramSamplers resources,
+		DrawUniforms uniforms, ColorAttachmentPlan.Program outputs) {
+		boolean vulkan = GraphicsBackend.isVulkan();
+		var inputs = new EnumMap<PatchShaderType, String>(PatchShaderType.class);
+		sources.forEach((stage, source) -> {
+			if (source != null) {
+				inputs.put(stage, source);
+			}
+		});
+		var pack = vulkan ? (net.irisshaders.iris.vulkan.VulkanPackResources) resources.getPackSamplers().getResources() : null;
+		var samplers = pack == null ? null : pack.assign(resources);
+		var buffers = pack == null ? Int2IntMaps.EMPTY_MAP : pack.assignStorageBuffers(resources);
+		var storageImages = pack == null ? Map.<String, Integer>of() : pack.assignStorageImages(resources);
+		var key = new ProgramCacheKey(Map.copyOf(inputs), samplers, buffers, storageImages,
+			outputs == null ? null : outputs.outputLocations(), outputs == null ? 0 : outputs.attachmentCount(),
+			uniforms.registeredUniforms(), uniforms.plan(), vulkan);
+		var result = programCache.computeIfAbsent(key, unused -> VulkanShaderPatcher.patch(key.sources(), key.samplers(), outputs,
+			key.registered()::contains, key.uniforms(), key.vulkan(), key.buffers(), key.storageImages()));
+		if (Iris.getIrisConfig() != null && Iris.getIrisConfig().areDebugOptionsEnabled()) {
+			ShaderPrinter.printProgram(name).addSources(result.sources()).print();
+		}
+		return result;
+	}
+
 	public static String patchDepth(String input, ShaderType type) {
 		if (input == null) {
 			return null;
@@ -338,44 +369,42 @@ public class TransformPatcher {
 			new VanillaParameters(Patch.VANILLA, textureMap, textureOverrides, programId, alpha, isLines, isClouds, hasChunkOffset, inputs, geometry != null, tessControl != null || tessEval != null));
 	}
 
-
-	public static Map<PatchShaderType, String> patchDHTerrain(
-		String name, String vertex, String tessControl, String tessEval, String geometry, String fragment,
-		Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, Set<String> textureOverrides) {
+	public static Map<PatchShaderType, String> patchDHTerrain(String name, String vertex, String tessControl, String tessEval,
+		String geometry, String fragment, Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap,
+		Set<String> textureOverrides) {
 		return transform(name, vertex, geometry, tessControl, tessEval, fragment,
 			new DHParameters(Patch.DH_TERRAIN, textureMap, textureOverrides));
 	}
 
-
-	public static Map<PatchShaderType, String> patchDHGeneric(
-		String name, String vertex, String tessControl, String tessEval, String geometry, String fragment,
-		Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, Set<String> textureOverrides) {
+	public static Map<PatchShaderType, String> patchDHGeneric(String name, String vertex, String tessControl, String tessEval,
+		String geometry, String fragment, Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap,
+		Set<String> textureOverrides) {
 		return transform(name, vertex, geometry, tessControl, tessEval, fragment,
 			new DHParameters(Patch.DH_GENERIC, textureMap, textureOverrides));
 
 	}
 
-	public static Map<PatchShaderType, String> patchSodium(String name, String vertex, String geometry, String tessControl, String tessEval, String fragment,
-														   AlphaTest alpha,
-														   Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, Set<String> textureOverrides,
-														   boolean shadow) {
+	public static Map<PatchShaderType, String> patchSodium(String name, String vertex, String geometry, String tessControl, String tessEval,
+		String fragment, AlphaTest alpha, Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap,
+		Set<String> textureOverrides, boolean shadow, boolean translucent) {
 		return transform(name, vertex, geometry, tessControl, tessEval, fragment,
-			new SodiumParameters(Patch.SODIUM, textureMap, textureOverrides, alpha, shadow));
+			new SodiumParameters(Patch.SODIUM, textureMap, textureOverrides, alpha, shadow, translucent));
 	}
 
-	public static Map<PatchShaderType, String> patchComposite(
-		String name, String vertex, String geometry, String fragment,
-		TextureStage stage,
-		Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, Set<String> textureOverrides) {
-		return transform(name, vertex, geometry, null, null, fragment, new TextureStageParameters(Patch.COMPOSITE, stage, textureMap, textureOverrides));
+	public static Map<PatchShaderType, String> patchComposite(String name, String vertex, String geometry, String fragment,
+		TextureStage stage, Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, Set<String> textureOverrides) {
+		return transform(name, vertex, geometry, null, null, fragment,
+			new TextureStageParameters(Patch.COMPOSITE, stage, textureMap, textureOverrides));
 	}
 
-	public static String patchCompute(
-		String name, String compute,
-		TextureStage stage,
+	public static String patchCompute(String name, String compute, TextureStage stage,
 		Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, Set<String> textureOverrides) {
-		return transformCompute(name, compute, new ComputeParameters(Patch.COMPUTE, stage, textureMap, textureOverrides))
-			.getOrDefault(PatchShaderType.COMPUTE, null);
+		return transformCompute(name, compute, new ComputeParameters(Patch.COMPUTE, stage, textureMap, textureOverrides)).getOrDefault(
+			PatchShaderType.COMPUTE, null);
+	}
+
+	private record ProgramCacheKey(Map<PatchShaderType, String> sources, SamplerBindingPlan samplers, Int2IntMap buffers,
+		Map<String, Integer> storageImages, List<Integer> outputs, int attachmentCount, Set<String> registered, UniformPlan uniforms, boolean vulkan) {
 	}
 
 	private static class CacheKey {
@@ -389,7 +418,8 @@ public class TransformPatcher {
 		final String fragment;
 		final String compute;
 
-		public CacheKey(Parameters parameters, String name, String vertex, String geometry, String tessControl, String tessEval, String fragment) {
+		public CacheKey(Parameters parameters, String name, String vertex, String geometry, String tessControl, String tessEval,
+			String fragment) {
 			this.parameters = parameters;
 			this.shadow = CommonTransformer.isShadowPass(parameters, name);
 			this.vertex = vertex;
@@ -429,48 +459,76 @@ public class TransformPatcher {
 
 		@Override
 		public boolean equals(Object obj) {
-			if (this == obj)
+			if (this == obj) {
 				return true;
-			if (obj == null)
+			}
+
+			if (obj == null) {
 				return false;
-			if (getClass() != obj.getClass())
+			}
+
+			if (this.getClass() != obj.getClass()) {
 				return false;
+			}
+
 			CacheKey other = (CacheKey) obj;
-			if (zZeroToOne != other.zZeroToOne || shadow != other.shadow)
+			if (this.zZeroToOne != other.zZeroToOne || this.shadow != other.shadow) {
 				return false;
+			}
+
 			if (parameters == null) {
-				if (other.parameters != null)
+				if (other.parameters != null) {
 					return false;
-			} else if (!parameters.equals(other.parameters))
+				}
+			} else if (!this.parameters.equals(other.parameters)) {
 				return false;
+			}
+
 			if (vertex == null) {
-				if (other.vertex != null)
+				if (other.vertex != null) {
 					return false;
-			} else if (!vertex.equals(other.vertex))
+				}
+			} else if (!this.vertex.equals(other.vertex)) {
 				return false;
+			}
+
 			if (geometry == null) {
-				if (other.geometry != null)
+				if (other.geometry != null) {
 					return false;
-			} else if (!geometry.equals(other.geometry))
+				}
+			} else if (!this.geometry.equals(other.geometry)) {
 				return false;
+			}
+
 			if (tessControl == null) {
-				if (other.tessControl != null)
+				if (other.tessControl != null) {
 					return false;
-			} else if (!tessControl.equals(other.tessControl))
+				}
+			} else if (!this.tessControl.equals(other.tessControl)) {
 				return false;
+			}
+
 			if (tessEval == null) {
-				if (other.tessEval != null)
+				if (other.tessEval != null) {
 					return false;
-			} else if (!tessEval.equals(other.tessEval))
+				}
+			} else if (!this.tessEval.equals(other.tessEval)) {
 				return false;
+			}
+
 			if (fragment == null) {
-				if (other.fragment != null)
+				if (other.fragment != null) {
 					return false;
-			} else if (!fragment.equals(other.fragment))
+				}
+			} else if (!this.fragment.equals(other.fragment)) {
 				return false;
+			}
+
 			if (compute == null) {
 				return other.compute == null;
-			} else return compute.equals(other.compute);
+			} else {
+				return this.compute.equals(other.compute);
+			}
 		}
 	}
 }

@@ -1,29 +1,30 @@
 package net.irisshaders.iris;
 
 import com.google.common.base.Throwables;
-import com.mojang.renderpearl.backend.opengl.GlDebug;
-import com.mojang.renderpearl.backend.opengl.GlDevice;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.backend.opengl.GlDebug;
 import net.caffeinemc.mods.sodium.api.vertex.serializer.VertexSerializerRegistry;
 import net.irisshaders.iris.ambience.AmbienceRenderTargetPool;
 import net.irisshaders.iris.ambience.AmbienceRuntime;
 import net.irisshaders.iris.ambience.AmbienceSwitchTiming;
+import net.irisshaders.iris.backend.RenderBackend;
 import net.irisshaders.iris.compat.dh.DHCompat;
 import net.irisshaders.iris.config.IrisConfig;
 import net.irisshaders.iris.gl.GLDebug;
 import net.irisshaders.iris.gl.IrisRenderSystem;
 import net.irisshaders.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.irisshaders.iris.gl.blending.BlendModeStorage;
-import net.irisshaders.iris.gl.shader.ProgramBinaryCache;
 import net.irisshaders.iris.gl.shader.ShaderCompileException;
 import net.irisshaders.iris.gl.shader.StandardMacros;
 import net.irisshaders.iris.gui.debug.DebugLoadFailedGridScreen;
 import net.irisshaders.iris.gui.option.WynncraftDebugLog;
 import net.irisshaders.iris.gui.screen.ShaderPackScreen;
 import net.irisshaders.iris.helpers.OptionalBoolean;
+import net.irisshaders.iris.opengl.GlRenderBackend;
 import net.irisshaders.iris.pbr.texture.PBRTextureManager;
+import net.irisshaders.iris.pipeline.GraphicsBackend;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.PipelineManager;
 import net.irisshaders.iris.pipeline.VanillaRenderingPipeline;
@@ -45,12 +46,12 @@ import net.irisshaders.iris.vertices.sodium.EntityToTerrainVertexSerializer;
 import net.irisshaders.iris.vertices.sodium.GlyphExtVertexSerializer;
 import net.irisshaders.iris.vertices.sodium.IrisEntityToTerrainVertexSerializer;
 import net.irisshaders.iris.vertices.sodium.ModelToEntityVertexSerializer;
+import net.irisshaders.iris.vulkan.VulkanRenderBackend;
 import net.minecraft.ChatFormatting;
 import net.minecraft.SharedConstants;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.util.Util;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -58,10 +59,6 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.dimension.DimensionType;
 import org.jetbrains.annotations.NotNull;
-
-import org.lwjgl.opengl.ARBParallelShaderCompile;
-import org.lwjgl.opengl.GL;
-import org.lwjgl.opengl.KHRParallelShaderCompile;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -92,10 +89,10 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.zip.ZipException;
 
-import static net.irisshaders.iris.IrisVKOnly.irisKeybindCategory;
-
 public class Iris {
 	public static final String MODID = "iris";
+	public static final KeyMapping.Category irisKeybindCategory = KeyMapping.Category.register(
+		Identifier.fromNamespaceAndPath("iris", "keybinds"));
 
 	/**
 	 * The user-facing name of the mod. Moved into a constant to facilitate
@@ -110,7 +107,6 @@ public class Iris {
 	private static final Map<String, ShaderRuntimeContext> transientShaderPackContexts = new LinkedHashMap<>(16, 0.75f, true);
 	// Change this for snapshots!
 	public static NamespacedId lastDimension = null;
-	public static boolean testing = false;
 	private static Path shaderpacksDirectory;
 	private static ShaderpackDirectoryManager shaderpacksDirectoryManager;
 	private static ShaderPack currentPack;
@@ -118,6 +114,7 @@ public class Iris {
 	private static Optional<Exception> storedError = Optional.empty();
 	private static boolean initialized;
 	private static PipelineManager pipelineManager;
+	private static RenderBackend renderBackend;
 	private static IrisConfig irisConfig;
 	private static FileSystem zipFileSystem;
 	private static KeyMapping reloadKeybind;
@@ -140,37 +137,28 @@ public class Iris {
 	private static String ambiencePipelineBuildProfileKey;
 
 	static {
-		if (!BuildConfig.ACTIVATE_RENDERDOC && IrisPlatformHelpers.getInstance().isDevelopmentEnvironment() && System.getProperty("user.name").contains("ims") && Util.getPlatform() == Util.OS.LINUX) {
-		}
-
 		Calendar c = Calendar.getInstance();
 		IS_FOOL = c.get(Calendar.MONTH) == Calendar.APRIL && c.get(Calendar.DAY_OF_MONTH) == 1;
 	}
 
-	/**
-	 * Called once RenderSystem#initRenderer has completed. This means that we can safely access OpenGL.
-	 */
 	public static void onRenderSystemInit() {
 		if (!initialized) {
-			Iris.logger.warn("Iris::onRenderSystemInit was called, but Iris::onEarlyInitialize was not called." +
-				" Trying to avoid a crash but this is an odd state.");
+			Iris.logger.warn(
+				"Iris::onRenderSystemInit was called, but Iris::onEarlyInitialize was not called." + " Trying to avoid a crash but this is an odd state.");
 			return;
-		}
-
-		if (GL.getCapabilities().GL_KHR_parallel_shader_compile) {
-			KHRParallelShaderCompile.glMaxShaderCompilerThreadsKHR(10);
-		} else if (GL.getCapabilities().GL_ARB_parallel_shader_compile) {
-			ARBParallelShaderCompile.glMaxShaderCompilerThreadsARB(10);
 		}
 
 		PBRTextureManager.INSTANCE.init();
 
-		VertexSerializerRegistry.instance().registerSerializer(DefaultVertexFormat.ENTITY, IrisVertexFormats.TERRAIN, new EntityToTerrainVertexSerializer());
-		VertexSerializerRegistry.instance().registerSerializer(IrisVertexFormats.ENTITY, IrisVertexFormats.TERRAIN, new IrisEntityToTerrainVertexSerializer());
-		VertexSerializerRegistry.instance().registerSerializer(DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR, IrisVertexFormats.GLYPH, new GlyphExtVertexSerializer());
-		VertexSerializerRegistry.instance().registerSerializer(DefaultVertexFormat.ENTITY, IrisVertexFormats.ENTITY, new ModelToEntityVertexSerializer());
+		VertexSerializerRegistry.instance()
+			.registerSerializer(DefaultVertexFormat.ENTITY, IrisVertexFormats.TERRAIN, new EntityToTerrainVertexSerializer());
+		VertexSerializerRegistry.instance()
+			.registerSerializer(IrisVertexFormats.ENTITY, IrisVertexFormats.TERRAIN, new IrisEntityToTerrainVertexSerializer());
+		VertexSerializerRegistry.instance()
+			.registerSerializer(DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR, IrisVertexFormats.GLYPH, new GlyphExtVertexSerializer());
+		VertexSerializerRegistry.instance()
+			.registerSerializer(DefaultVertexFormat.ENTITY, IrisVertexFormats.ENTITY, new ModelToEntityVertexSerializer());
 
-		// Only load the shader pack when we can access OpenGL
 		if (!IrisPlatformHelpers.getInstance().isModLoaded("distanthorizons")) {
 			loadShaderpack();
 		}
@@ -185,8 +173,8 @@ public class Iris {
 	 */
 	public static void onLoadingComplete() {
 		if (!initialized) {
-			Iris.logger.warn("Iris::onLoadingComplete was called, but Iris::onEarlyInitialize was not called." +
-				" Trying to avoid a crash but this is an odd state.");
+			Iris.logger.warn(
+				"Iris::onLoadingComplete was called, but Iris::onEarlyInitialize was not called." + " Trying to avoid a crash but this is an odd state.");
 			return;
 		}
 
@@ -216,7 +204,9 @@ public class Iris {
 					logger.error("Error while reloading Shaders for Iris!", e);
 
 					if (Minecraft.getInstance().player != null) {
-						Minecraft.getInstance().player.sendSystemMessage(Component.translatable("iris.shaders.reloaded.failure", Throwables.getRootCause(e).getMessage()).withStyle(ChatFormatting.RED));
+						Minecraft.getInstance().player.sendSystemMessage(
+							Component.translatable("iris.shaders.reloaded.failure", Throwables.getRootCause(e).getMessage())
+								.withStyle(ChatFormatting.RED));
 					}
 				}
 			}
@@ -228,7 +218,9 @@ public class Iris {
 				logger.error("Error while toggling shaders!", e);
 
 				if (minecraft.player != null) {
-					minecraft.player.sendSystemMessage(Component.translatable("iris.shaders.toggled.failure", Throwables.getRootCause(e).getMessage()).withStyle(ChatFormatting.RED));
+					minecraft.player.sendSystemMessage(
+						Component.translatable("iris.shaders.toggled.failure", Throwables.getRootCause(e).getMessage())
+							.withStyle(ChatFormatting.RED));
 				}
 				setShadersDisabled();
 				fallback = true;
@@ -252,15 +244,17 @@ public class Iris {
 
 		reload();
 		if (minecraft.player != null) {
-			minecraft.player.sendSystemMessage(enabled ? Component.translatable("iris.shaders.toggled", currentPackName) : Component.translatable("iris.shaders.disabled"));
+			minecraft.player.sendSystemMessage(
+				enabled ? Component.translatable("iris.shaders.toggled", currentPackName) : Component.translatable(
+					"iris.shaders.disabled"));
 		}
 	}
 
 	public static void loadShaderpack() {
 		if (irisConfig == null) {
 			if (!initialized) {
-				throw new IllegalStateException("Iris::loadShaderpack was called, but Iris::onInitializeClient wasn't" +
-					" called yet. How did this happen?");
+				throw new IllegalStateException(
+					"Iris::loadShaderpack was called, but Iris::onInitializeClient wasn't" + " called yet. How did this happen?");
 			} else {
 				throw new NullPointerException("Iris.irisConfig was null unexpectedly");
 			}
@@ -405,14 +399,7 @@ public class Iris {
 			currentPack = new ShaderPack(shaderPackPath, changedConfigs, StandardMacros.createStandardEnvironmentDefines(), isZip);
 
 			if (persistPackOptions) {
-				MutableOptionValues changedConfigsValues = currentPack.getShaderPackOptions().getOptionValues().mutableCopy();
-
-				// Store changed values from those currently in use by the shader pack
-				Properties configsToSave = new Properties();
-				changedConfigsValues.getBooleanValues().forEach((k, v) -> configsToSave.setProperty(k, Boolean.toString(v)));
-				changedConfigsValues.getStringValues().forEach(configsToSave::setProperty);
-
-				tryUpdateConfigPropertiesFile(shaderPackConfigTxt, configsToSave);
+				saveShaderPackConfig(currentPack, shaderPackConfigTxt);
 			}
 		} catch (Exception e) {
 			logger.error("Failed to load the shaderpack \"{}\"!", name);
@@ -658,22 +645,6 @@ public class Iris {
 		return activeTransientShaderPackContextKey;
 	}
 
-	public static int getProgramBinaryCacheEntryCount() {
-		return ProgramBinaryCache.getEntryCount();
-	}
-
-	public static boolean isProgramBinaryCacheAvailable() {
-		return ProgramBinaryCache.isAvailable();
-	}
-
-	public static int getProgramBinaryCacheFormatCount() {
-		return ProgramBinaryCache.getBinaryFormatCount();
-	}
-
-	public static long getProgramBinaryCacheBytes() {
-		return ProgramBinaryCache.getTotalBytes();
-	}
-
 	public static AmbienceRenderTargetPool getAmbienceRenderTargetPoolForPipelineBuild() {
 		return ambiencePipelineBuildPool;
 	}
@@ -748,13 +719,34 @@ public class Iris {
 		return key;
 	}
 
+	public static void saveShaderPackConfig() {
+		if (currentPack != null) {
+			saveShaderPackConfig(currentPack, getShaderpacksDirectory().resolve(currentPackName + ".txt"));
+		}
+	}
+
+	private static void saveShaderPackConfig(ShaderPack pack, Path configTxt) {
+		MutableOptionValues changedConfigsValues = pack.getShaderPackOptions().getOptionValues().mutableCopy();
+
+		// Store changed values from those currently in use by the shader pack
+		Properties configsToSave = new Properties();
+		changedConfigsValues.getBooleanValues().forEach((k, v) -> configsToSave.setProperty(k, Boolean.toString(v)));
+		changedConfigsValues.getStringValues().forEach(configsToSave::setProperty);
+
+		tryUpdateConfigPropertiesFile(configTxt, configsToSave);
+	}
+
 	private static void handleException(Exception e) {
 		if (irisConfig.areDebugOptionsEnabled()) {
-			Minecraft.getInstance().gui.setScreen(new DebugLoadFailedGridScreen(Minecraft.getInstance().gui.screen(), Component.literal(e instanceof ShaderCompileException ? "Failed to compile shaders" : "Exception"), e));
+			Minecraft.getInstance().gui.setScreen(new DebugLoadFailedGridScreen(Minecraft.getInstance().gui.screen(),
+				Component.literal(e instanceof ShaderCompileException ? "Failed to compile shaders" : "Exception"), e));
 		} else {
 			if (Minecraft.getInstance().player != null) {
-				Minecraft.getInstance().player.sendSystemMessage(Component.translatable(e instanceof ShaderCompileException ? "iris.load.failure.shader" : "iris.load.failure.generic").append(Component.literal("Copy Info").withStyle(arg -> arg.withUnderlined(true).withColor(
-					ChatFormatting.BLUE).withClickEvent(new ClickEvent.CopyToClipboard(e.getMessage())).withHoverEvent(new HoverEvent.ShowText(Component.translatable("chat.copy.click"))))));
+				Minecraft.getInstance().player.sendSystemMessage(
+					Component.translatable(e instanceof ShaderCompileException ? "iris.load.failure.shader" : "iris.load.failure.generic")
+						.append(Component.literal("Copy Info").withStyle(arg -> arg.withUnderlined(true).withColor(ChatFormatting.BLUE)
+							.withClickEvent(new ClickEvent.CopyToClipboard(e.getMessage()))
+							.withHoverEvent(new HoverEvent.ShowText(Component.translatable("chat.copy.click"))))));
 			} else {
 				storedError = Optional.of(e);
 			}
@@ -842,13 +834,16 @@ public class Iris {
 			Iris.logger.fatal("Failed to save config!", e);
 		}
 
-		int success;
-		if (enable) {
-			success = GLDebug.setupDebugMessageCallback();
-		} else {
-			GLDebug.reloadDebugState();
-			GlDebug.enableDebugCallback(Minecraft.getInstance().options.glDebugVerbosity, false, new HashSet<>((IrisRenderSystem.getGlDevice()).getDeviceInfo().underlyingExtensions()));
-			success = 1;
+		int success = 2;
+		if (GraphicsBackend.isOpenGL()) {
+			if (enable) {
+				success = GLDebug.setupDebugMessageCallback();
+			} else {
+				GLDebug.reloadDebugState();
+				GlDebug.enableDebugCallback(Minecraft.getInstance().options.glDebugVerbosity, false,
+					new HashSet<>(IrisRenderSystem.getGlDevice().getDeviceInfo().underlyingExtensions()));
+				success = 1;
+			}
 		}
 
 		logger.info("Debug functionality is " + (enable ? "enabled, logging will be more verbose!" : "disabled."));
@@ -856,7 +851,8 @@ public class Iris {
 			if (IrisPlatformHelpers.getInstance().useELS()) {
 				Minecraft.getInstance().player.sendSystemMessage(Component.translatable("iris.shaders.debug.restartNoDebug"));
 			} else {
-				Minecraft.getInstance().player.sendSystemMessage(Component.translatable(success != 0 ? (enable ? "iris.shaders.debug.enabled" : "iris.shaders.debug.disabled") : "iris.shaders.debug.failure"));
+				Minecraft.getInstance().player.sendSystemMessage(Component.translatable(
+					success != 0 ? (enable ? "iris.shaders.debug.enabled" : "iris.shaders.debug.disabled") : "iris.shaders.debug.failure"));
 			}
 
 			if (success == 2 && !IrisPlatformHelpers.getInstance().useELS()) {
@@ -921,9 +917,7 @@ public class Iris {
 			try (FileSystem zipSystem = FileSystems.newFileSystem(pack, Iris.class.getClassLoader())) {
 				Path root = zipSystem.getRootDirectories().iterator().next();
 				try (Stream<Path> stream = Files.walk(root)) {
-					return stream
-						.filter(Files::isDirectory)
-						.anyMatch(path -> path.endsWith("shaders"));
+					return stream.filter(Files::isDirectory).anyMatch(path -> path.endsWith("shaders"));
 				}
 			} catch (ZipException zipError) {
 				// Java 8 seems to throw a ZipError instead of a subclass of IOException
@@ -947,8 +941,7 @@ public class Iris {
 	public static void queueShaderPackOptionsFromProperties(Properties properties) {
 		queueDefaultShaderPackOptionValues();
 
-		properties.stringPropertyNames().forEach(key ->
-			getShaderPackOptionQueue().put(key, properties.getProperty(key)));
+		properties.stringPropertyNames().forEach(key -> getShaderPackOptionQueue().put(key, properties.getProperty(key)));
 	}
 
 	// Used in favor of resetShaderPackOptions as the aforementioned requires the pack to be reloaded
@@ -1707,7 +1700,8 @@ public class Iris {
 		ClientLevel level = Minecraft.getInstance().level;
 
 		if (level != null) {
-			NamespacedId dimensionId = new NamespacedId(level.dimension().identifier().getNamespace(), level.dimension().identifier().getPath());
+			NamespacedId dimensionId = new NamespacedId(level.dimension().identifier().getNamespace(),
+				level.dimension().identifier().getPath());
 
 			ShaderPack pack = getCurrentPack().orElse(null);
 
@@ -1761,6 +1755,18 @@ public class Iris {
 
 			return new VanillaRenderingPipeline();
 		}
+	}
+
+	public static void initializeRenderBackend() {
+		GraphicsBackend.initialize(RenderSystem.getDevice());
+		renderBackend = GraphicsBackend.isOpenGL() ? new GlRenderBackend() : new VulkanRenderBackend();
+	}
+
+	public static RenderBackend getRenderBackend() {
+		if (renderBackend == null) {
+			throw new IllegalStateException("Minecraft has not initialized its graphics device");
+		}
+		return renderBackend;
 	}
 
 	@NotNull
@@ -1872,28 +1878,31 @@ public class Iris {
 										FileSystem zipFileSystem, boolean fallback) {
 	}
 
-    public static boolean handleDebugKeys(KeyEvent event) {
-        if (reloadKeybind.matches(event)) {
-            try {
-                reload();
 
-                if (Minecraft.getInstance().player != null) {
-                    Minecraft.getInstance().player.sendSystemMessage(Component.translatable("iris.shaders.reloaded"));
-                }
+	public static boolean handleDebugKeys(KeyEvent event) {
+		if (reloadKeybind.matches(event)) {
+			try {
+				reload();
 
-            } catch (Exception e) {
-                logger.error("Error while reloading Shaders for Iris!", e);
+				if (Minecraft.getInstance().player != null) {
+					Minecraft.getInstance().player.sendSystemMessage(Component.translatable("iris.shaders.reloaded"));
+				}
 
-                if (Minecraft.getInstance().player != null) {
-                    Minecraft.getInstance().player.sendSystemMessage(Component.translatable("iris.shaders.reloaded.failure", Throwables.getRootCause(e).getMessage()).withStyle(ChatFormatting.RED));
-                }
-            }
+			} catch (Exception e) {
+				logger.error("Error while reloading Shaders for Iris!", e);
+
+				if (Minecraft.getInstance().player != null) {
+					Minecraft.getInstance().player.sendSystemMessage(
+						Component.translatable("iris.shaders.reloaded.failure", Throwables.getRootCause(e).getMessage())
+							.withStyle(ChatFormatting.RED));
+				}
+			}
 			return true;
-        }
+		}
 		return false;
-    }
+	}
 
-    /**
+	/**
 	 * Called very early on in Minecraft initialization. At this point we *cannot* safely access OpenGL, but we can do
 	 * some very basic setup, config loading, and environment checks.
 	 *
@@ -1907,10 +1916,14 @@ public class Iris {
 
 		updateChecker = new UpdateChecker(IRIS_VERSION);
 
-		reloadKeybind = IrisPlatformHelpers.getInstance().registerKeyBinding(new KeyMapping("iris.keybind.reload", InputConstants.Type.KEYBOARD, InputConstants.KEY_R, irisKeybindCategory));
-		toggleShadersKeybind = IrisPlatformHelpers.getInstance().registerKeyBinding(new KeyMapping("iris.keybind.toggleShaders", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, irisKeybindCategory));
-		shaderpackScreenKeybind = IrisPlatformHelpers.getInstance().registerKeyBinding(new KeyMapping("iris.keybind.shaderPackSelection", InputConstants.Type.KEYBOARD, InputConstants.KEY_I, irisKeybindCategory));
-		wireframeKeybind = IrisPlatformHelpers.getInstance().registerKeyBinding(new KeyMapping("iris.keybind.wireframe", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), irisKeybindCategory));
+		reloadKeybind = IrisPlatformHelpers.getInstance().registerKeyBinding(
+			new KeyMapping("iris.keybind.reload", InputConstants.Type.KEYBOARD, InputConstants.KEY_R, irisKeybindCategory));
+		toggleShadersKeybind = IrisPlatformHelpers.getInstance().registerKeyBinding(
+			new KeyMapping("iris.keybind.toggleShaders", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, irisKeybindCategory));
+		shaderpackScreenKeybind = IrisPlatformHelpers.getInstance().registerKeyBinding(
+			new KeyMapping("iris.keybind.shaderPackSelection", InputConstants.Type.KEYBOARD, InputConstants.KEY_I, irisKeybindCategory));
+		wireframeKeybind = IrisPlatformHelpers.getInstance().registerKeyBinding(
+			new KeyMapping("iris.keybind.wireframe", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), irisKeybindCategory));
 
 		DHCompat.run();
 
@@ -1923,7 +1936,8 @@ public class Iris {
 			logger.warn("", e);
 		}
 
-		irisConfig = new IrisConfig(IrisPlatformHelpers.getInstance().getConfigDir().resolve("iris.properties"), IrisPlatformHelpers.getInstance().getConfigDir().resolve("iris-excluded.json"));
+		irisConfig = new IrisConfig(IrisPlatformHelpers.getInstance().getConfigDir().resolve("iris.properties"),
+			IrisPlatformHelpers.getInstance().getConfigDir().resolve("iris-excluded.json"));
 
 		try {
 			irisConfig.initialize();

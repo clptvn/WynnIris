@@ -480,7 +480,7 @@ public final class AmbienceRuntime {
 		AmbiencePackManager manager = AmbiencePackManager.getInstance();
 		long tickMicros = (System.nanoTime() - tickStartNanos) / 1_000L;
 		WynncraftDebugLog.info("ambience-runtime-diagnostics",
-			"Ambience diagnostics: state={} active={} pending={} resolve={}us tick={}us regions={} installedShaderPacks={} transientContexts={} transientContextBudget={} retainedContexts={} programBinarySupported={} programBinaryFormats={} programBinaries={} programBinaryBytes={} targetPoolResources={} targetPoolBytes={} targetPoolBreakdown={} targetPoolHits={} targetPoolMisses={} targetPoolReleases={} targetPoolDestroyed={} profilePressures={}",
+			"Ambience diagnostics: state={} active={} pending={} resolve={}us tick={}us regions={} installedShaderPacks={} transientContexts={} transientContextBudget={} retainedContexts={} targetPoolResources={} targetPoolBytes={} targetPoolBreakdown={} targetPoolHits={} targetPoolMisses={} targetPoolReleases={} targetPoolDestroyed={} profilePressures={}",
 			state,
 			activeProfile == null ? "none" : activeProfile.profileId(),
 			pendingProfile == null ? "none" : pendingProfile.profileId(),
@@ -491,10 +491,6 @@ public final class AmbienceRuntime {
 			Iris.getTransientShaderPackContextCount(),
 			Iris.getTransientShaderPackContextBudgetLabel(),
 			Iris.getRetainedShaderRuntimeContextCount(),
-			Iris.isProgramBinaryCacheAvailable(),
-			Iris.getProgramBinaryCacheFormatCount(),
-			Iris.getProgramBinaryCacheEntryCount(),
-			Iris.getProgramBinaryCacheBytes(),
 			Iris.getAmbienceRenderTargetPoolResourceCount(),
 			Iris.getAmbienceRenderTargetPoolEstimatedBytes(),
 			Iris.getAmbienceRenderTargetPoolBreakdownSummary(),

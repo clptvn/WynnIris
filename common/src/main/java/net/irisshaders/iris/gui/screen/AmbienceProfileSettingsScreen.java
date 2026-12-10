@@ -38,6 +38,23 @@ import java.util.Optional;
 import java.util.Properties;
 
 public class AmbienceProfileSettingsScreen extends Screen implements ShaderPackOptionScreen {
+	private Runnable mouseReleaseAction;
+
+	@Override
+	public void runOnNextMouseRelease(Runnable action) {
+		this.mouseReleaseAction = action;
+	}
+
+	@Override
+	public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+		boolean released = super.mouseReleased(event);
+		if (this.mouseReleaseAction != null) {
+			Runnable action = this.mouseReleaseAction;
+			this.mouseReleaseAction = null;
+			action.run();
+		}
+		return released;
+	}
 	private static final int COMMENT_PANEL_WIDTH = 314;
 	private static final Component CONFIGURE_TITLE = Component.translatable("pack.iris.ambience.profile.configure.title").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
 
@@ -78,11 +95,14 @@ public class AmbienceProfileSettingsScreen extends Screen implements ShaderPackO
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+		int mouseX = guiGraphics.mouseX();
+		int mouseY = guiGraphics.mouseY();
+		float delta = guiGraphics.deltaTracker().getGameTimeDeltaPartialTick(false);
 		notifier.onNewFrame();
 		backgroundInit = 1.0f;
 
-		super.extractRenderState(guiGraphics, mouseX, mouseY, delta);
+		super.extractRenderState(guiGraphics);
 
 		drawCenteredTruncated(guiGraphics, this.title, 8, 0xFFFFFFFF);
 		if (notificationDialog != null && !notificationDialog.getString().isBlank() && notificationDialogTimer > 0) {

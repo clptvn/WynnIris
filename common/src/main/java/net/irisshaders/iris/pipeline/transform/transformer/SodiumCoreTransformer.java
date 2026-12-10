@@ -2,11 +2,9 @@ package net.irisshaders.iris.pipeline.transform.transformer;
 
 import io.github.douira.glsl_transformer.ast.node.TranslationUnit;
 import io.github.douira.glsl_transformer.ast.node.abstract_node.ASTNode;
-import io.github.douira.glsl_transformer.ast.node.expression.Expression;
 import io.github.douira.glsl_transformer.ast.node.external_declaration.ExternalDeclaration;
 import io.github.douira.glsl_transformer.ast.query.Root;
 import io.github.douira.glsl_transformer.ast.query.match.AutoHintedMatcher;
-import io.github.douira.glsl_transformer.ast.query.match.Matcher;
 import io.github.douira.glsl_transformer.ast.transform.ASTInjectionPoint;
 import io.github.douira.glsl_transformer.ast.transform.ASTParser;
 import io.github.douira.glsl_transformer.parser.ParseShape;
@@ -14,15 +12,12 @@ import net.irisshaders.iris.pipeline.transform.PatchShaderType;
 import net.irisshaders.iris.pipeline.transform.parameter.SodiumParameters;
 
 public class SodiumCoreTransformer {
-	public static final AutoHintedMatcher<ExternalDeclaration> modelViewMatrix = new AutoHintedMatcher<>(
-		"uniform mat4 modelViewMatrix;", ParseShape.EXTERNAL_DECLARATION);
-	public static final AutoHintedMatcher<ExternalDeclaration> projectionMatrix = new AutoHintedMatcher<>(
-		"uniform mat4 projectionMatrix;", ParseShape.EXTERNAL_DECLARATION);
-	public static void transform(
-		ASTParser t,
-		TranslationUnit tree,
-		Root root,
-		SodiumParameters parameters) {
+	public static final AutoHintedMatcher<ExternalDeclaration> modelViewMatrix = new AutoHintedMatcher<>("uniform mat4 modelViewMatrix;",
+		ParseShape.EXTERNAL_DECLARATION);
+	public static final AutoHintedMatcher<ExternalDeclaration> projectionMatrix = new AutoHintedMatcher<>("uniform mat4 projectionMatrix;",
+		ParseShape.EXTERNAL_DECLARATION);
+
+	public static void transform(ASTParser t, TranslationUnit tree, Root root, SodiumParameters parameters) {
 		root.rename("alphaTestRef", "iris_currentAlphaTest");
 		root.processMatches(t, modelViewMatrix, ASTNode::detachAndDelete);
 		root.rename("modelViewMatrix", "u_ModelViewMatrix");
@@ -37,7 +32,7 @@ public class SodiumCoreTransformer {
 		if (parameters.type == PatchShaderType.VERTEX) {
 			boolean needsNormal = root.identifierIndex.has("vaNormal") || root.identifierIndex.has("at_tangent");
 			// _draw_translation replaced with Chunks[_draw_id].offset.xyz
-			root.replaceReferenceExpressions(t, "vaPosition", "_vert_position + _get_draw_translation(_draw_id)");
+			root.replaceReferenceExpressions(t, "vaPosition", "(_vert_position + _get_draw_translation(_draw_id)) - u_CameraOffset");
 			root.replaceReferenceExpressions(t, "vaColor", "_vert_color");
 			root.replaceReferenceExpressions(t, "vaNormal", "irs_Normal");
 			root.replaceReferenceExpressions(t, "at_tangent", "irs_Tangent");
@@ -54,20 +49,21 @@ public class SodiumCoreTransformer {
 			SodiumTransformer.injectVertInit(t, tree, root, parameters, needsNormal);
 		}
 
-        tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, """
-            layout(std140) uniform u_Globals {
-                mat4 u_ProjectionMatrix;
-                mat4 u_ModelViewMatrix;
+		tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, """
+			layout(std140) uniform u_Globals {
+			    mat4 u_ProjectionMatrix;
+			    mat4 u_ModelViewMatrix;
 
-                vec4 u_FogColor;
-                vec2 u_EnvironmentFog;
-                vec2 u_RenderFog;
+			    vec4 u_FogColor;
+			    vec3 u_CameraOffset;
+			    vec2 u_EnvironmentFog;
+			    vec2 u_RenderFog;
 
-                vec2 u_TexelSize;
-                vec2 u_TexCoordShrink;
+			    vec2 u_TexelSize;
+			    vec2 u_TexCoordShrink;
 
-                float u_FadePeriodInv;
-                bool u_UseRGSS;
-            };""");
+			    float u_FadePeriodInv;
+			    bool u_UseRGSS;
+			};""");
 	}
 }

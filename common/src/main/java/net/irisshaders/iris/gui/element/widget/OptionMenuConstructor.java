@@ -37,11 +37,8 @@ public final class OptionMenuConstructor {
 		registerWidget(OptionMenuProfileElement.class, ProfileElementWidget::new);
 		registerWidget(OptionMenuLinkElement.class, LinkElementWidget::new);
 
-		registerWidget(OptionMenuStringOptionElement.class, element ->
-			element.slider ? new SliderElementWidget(element) : new StringElementWidget(element));
-	}
-
-	private OptionMenuConstructor() {
+		registerWidget(OptionMenuStringOptionElement.class,
+			element -> element.slider ? new SliderElementWidget(element) : new StringElementWidget(element));
 	}
 
 	@SuppressWarnings("unchecked")
@@ -63,7 +60,8 @@ public final class OptionMenuConstructor {
 	}
 
 	@SuppressWarnings("unchecked")
-	public static void constructAndApplyToScreen(OptionMenuContainer container, ShaderPackOptionScreen packScreen, ShaderPackOptionList optionList, NavigationController navigation) {
+	public static void constructAndApplyToScreen(OptionMenuContainer container, ShaderPackOptionScreen packScreen,
+		ShaderPackOptionList optionList, NavigationController navigation) {
 		OptionMenuElementScreen screen = container.mainScreen;
 
 		if (navigation.getCurrentScreen() != null && container.subScreens.containsKey(navigation.getCurrentScreen())) {

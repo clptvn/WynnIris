@@ -6,7 +6,7 @@
 package net.irisshaders.iris.gl;
 
 import net.irisshaders.iris.Iris;
-import net.irisshaders.iris.platform.IrisPlatformHelpers;
+import net.irisshaders.iris.pipeline.GraphicsBackend;
 import org.lwjgl.opengl.AMDDebugOutput;
 import org.lwjgl.opengl.ARBDebugOutput;
 import org.lwjgl.opengl.GL;
@@ -18,13 +18,16 @@ import org.lwjgl.opengl.GLDebugMessageARBCallback;
 import org.lwjgl.opengl.GLDebugMessageCallback;
 import org.lwjgl.opengl.KHRDebug;
 import org.lwjgl.system.APIUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.PrintStream;
+import java.util.ArrayDeque;
 import java.util.Stack;
 import java.util.function.Consumer;
 
 public final class GLDebug {
-	private static DebugState debugState;
+	private static DebugState debugState = new UnsupportedDebugState();
 
 	/**
 	 * Sets up debug callbacks
@@ -32,8 +35,6 @@ public final class GLDebug {
 	 * @return 0 for failure, 1 for success, 2 for restart required.
 	 */
 	public static int setupDebugMessageCallback() {
-		reloadDebugState();
-
 		return setupDebugMessageCallback(System.out);
 	}
 
@@ -65,6 +66,7 @@ public final class GLDebug {
 		trace(new Consumer<>() {
 			boolean first = true;
 
+			@Override
 			public void accept(String str) {
 				if (first) {
 					printDetail(stream, "Stacktrace", str);
@@ -77,6 +79,10 @@ public final class GLDebug {
 	}
 
 	public static int setupDebugMessageCallback(PrintStream stream) {
+		reloadDebugState();
+		if (!GraphicsBackend.isOpenGL()) {
+			return 0;
+		}
 		GLCapabilities caps = GL.getCapabilities();
 		GL46C.glEnable(GL46C.GL_DEBUG_OUTPUT_SYNCHRONOUS);
 		if (caps.OpenGL43) {
@@ -163,6 +169,10 @@ public final class GLDebug {
 	}
 
 	public static int disableDebugMessages() {
+		if (!GraphicsBackend.isOpenGL()) {
+			reloadDebugState();
+			return 0;
+		}
 		GLCapabilities caps = GL.getCapabilities();
 		if (caps.OpenGL43) {
 			GL43C.glDebugMessageCallback(null, 0L);
@@ -303,7 +313,10 @@ public final class GLDebug {
 	}
 
 	public static void reloadDebugState() {
-		if (Iris.getIrisConfig().areDebugOptionsEnabled() && (GL.getCapabilities().GL_KHR_debug || GL.getCapabilities().OpenGL43)) {
+		if (!GraphicsBackend.isOpenGL()) {
+			debugState = new VulkanDebugState();
+		} else if (Iris.getIrisConfig() != null && Iris.getIrisConfig()
+			.areDebugOptionsEnabled() && (GL.getCapabilities().GL_KHR_debug || GL.getCapabilities().OpenGL43)) {
 			debugState = new KHRDebugState();
 		} else {
 			debugState = new UnsupportedDebugState();
@@ -333,8 +346,8 @@ public final class GLDebug {
 	private static class KHRDebugState implements DebugState {
 		// Let's see how bad this goes
 		private static final boolean ENABLE_DEBUG_GROUPS = true;
-		private int stackSize;
 		private final Stack<String> stack = new Stack<>();
+		private int stackSize;
 
 		@Override
 		public void nameObject(int id, int object, String name) {
@@ -358,6 +371,29 @@ public final class GLDebug {
 					stack.pop();
 					stackSize -= 1;
 				}
+			}
+		}
+	}
+
+	private static class VulkanDebugState implements DebugState {
+		private static final Logger LOGGER = LoggerFactory.getLogger("Iris");
+		private final ArrayDeque<String> groups = new ArrayDeque<>();
+
+		@Override
+		public void nameObject(int id, int object, String name) {
+			LOGGER.trace("Iris resource {}", name);
+		}
+
+		@Override
+		public void pushGroup(int id, String name) {
+			this.groups.push(name);
+			LOGGER.trace("Iris pass {}", name);
+		}
+
+		@Override
+		public void popGroup() {
+			if (!this.groups.isEmpty()) {
+				this.groups.pop();
 			}
 		}
 	}

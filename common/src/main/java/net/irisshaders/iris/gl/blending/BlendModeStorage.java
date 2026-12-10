@@ -1,21 +1,31 @@
 package net.irisshaders.iris.gl.blending;
 
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.irisshaders.iris.gl.IrisRenderSystem;
 import net.irisshaders.iris.mixin.GlStateManagerAccessor;
+import net.irisshaders.iris.pipeline.GraphicsBackend;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public class BlendModeStorage {
-	private static final boolean[] originalBlendEnable = new boolean[GlStateManagerAccessor.getBLEND_ENABLE().length];
+	private static final Int2ObjectMap<BlendMode> buffers = new Int2ObjectOpenHashMap<>();
+	private static boolean[] originalBlendEnable;
+	private static boolean overridden;
+	private static BlendMode blend;
 	private static BlendMode originalBlend;
 	private static boolean blendLocked;
 	private static boolean blendUnknown;
 
 	public static boolean isBlendLocked() {
-		return blendLocked;
+		return GraphicsBackend.isOpenGL() && blendLocked;
 	}
 
 	public static boolean isBlendUnknown() {
-		return blendUnknown;
+		return GraphicsBackend.isOpenGL() && blendUnknown;
 	}
 
 	// Clear the unknown flag after a forced GL call — prevents indefinite global interception
@@ -25,11 +35,19 @@ public class BlendModeStorage {
 	}
 
 	public static void overrideBlend(BlendMode override) {
+		if (!GraphicsBackend.isOpenGL()) {
+			overridden = true;
+			blend = override;
+			buffers.clear();
+			return;
+		}
+		var stateManager = IrisRenderSystem.getGlStateManager();
 		if (!blendLocked) {
 			// Only save the previous state if the blend mode wasn't already locked
-			GlStateManager.BlendState blendState = GlStateManagerAccessor.getBLEND();
+			var state = (GlStateManagerAccessor) stateManager;
+			GlStateManager.BlendState blendState = state.getBLEND();
 
-			System.arraycopy(GlStateManagerAccessor.getBLEND_ENABLE(), 0, originalBlendEnable, 0, originalBlendEnable.length);
+			originalBlendEnable = state.getBLEND_ENABLE().clone();
 			originalBlend = new BlendMode(blendState.srcRgb, blendState.dstRgb, blendState.srcAlpha, blendState.dstAlpha);
 		}
 
@@ -39,7 +57,7 @@ public class BlendModeStorage {
 			IrisRenderSystem.disableBlend();
 		} else {
 			IrisRenderSystem.enableBlend();
-			GlStateManager._blendFuncSeparate(override.srcRgb(), override.dstRgb(), override.srcAlpha(), override.dstAlpha());
+			stateManager._blendFuncSeparate(override.srcRgb(), override.dstRgb(), override.srcAlpha(), override.dstAlpha());
 			blendUnknown = false;
 		}
 
@@ -47,11 +65,19 @@ public class BlendModeStorage {
 	}
 
 	public static void overrideBufferBlend(int index, BlendMode override) {
+		if (!GraphicsBackend.isOpenGL()) {
+			if (index < 0) {
+				throw new IllegalArgumentException("negative blend attachment");
+			}
+			buffers.put(index, override);
+			return;
+		}
 		if (!blendLocked) {
 			// Only save the previous state if the blend mode wasn't already locked
-			GlStateManager.BlendState blendState = GlStateManagerAccessor.getBLEND();
+			var state = (GlStateManagerAccessor) IrisRenderSystem.getGlStateManager();
+			GlStateManager.BlendState blendState = state.getBLEND();
 
-			System.arraycopy(GlStateManagerAccessor.getBLEND_ENABLE(), 0, originalBlendEnable, 0, originalBlendEnable.length);
+			originalBlendEnable = state.getBLEND_ENABLE().clone();
 			originalBlend = new BlendMode(blendState.srcRgb, blendState.dstRgb, blendState.srcAlpha, blendState.dstAlpha);
 		}
 
@@ -75,22 +101,37 @@ public class BlendModeStorage {
 	}
 
 	public static void restoreBlend() {
+		if (!GraphicsBackend.isOpenGL()) {
+			overridden = false;
+			blend = null;
+			buffers.clear();
+			return;
+		}
 		if (!blendLocked && !blendUnknown) {
 			return;
 		}
 
 		blendLocked = false;
 
+		var stateManager = IrisRenderSystem.getGlStateManager();
 		for (int i = 0; i < originalBlendEnable.length; i++) {
 			if (originalBlendEnable[i]) {
-				GlStateManager._enableBlend(i);
+				stateManager._enableBlend(i);
 			} else {
-				GlStateManager._disableBlend(i);
+				stateManager._disableBlend(i);
 			}
 		}
 
-		GlStateManager._blendFuncSeparate(originalBlend.srcRgb(), originalBlend.dstRgb(),
-			originalBlend.srcAlpha(), originalBlend.dstAlpha());
+		stateManager._blendFuncSeparate(originalBlend.srcRgb(), originalBlend.dstRgb(), originalBlend.srcAlpha(),
+			originalBlend.dstAlpha());
 		blendUnknown = false;
+	}
+
+	public static List<BlendMode> snapshot(int attachments, BlendMode defaultBlend) {
+		List<BlendMode> states = new ArrayList<>(attachments);
+		for (int i = 0; i < attachments; i++) {
+			states.add(buffers.containsKey(i) ? buffers.get(i) : overridden ? blend : defaultBlend);
+		}
+		return Collections.unmodifiableList(states);
 	}
 }

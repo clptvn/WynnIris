@@ -48,11 +48,14 @@ public class AmbienceWarmupScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+		int mouseX = guiGraphics.mouseX();
+		int mouseY = guiGraphics.mouseY();
+		float delta = guiGraphics.deltaTracker().getGameTimeDeltaPartialTick(false);
 		notifier.onNewFrame();
 		backgroundInit = 1.0f;
 
-		super.extractRenderState(guiGraphics, mouseX, mouseY, delta);
+		super.extractRenderState(guiGraphics);
 
 		AmbienceRuntime.WarmupProgress progress = AmbienceRuntime.getWarmupProgress();
 		drawCenteredTruncated(guiGraphics, this.title, 18, 0xFFFFFFFF);

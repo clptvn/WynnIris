@@ -1,115 +1,106 @@
 package net.irisshaders.iris.targets;
 
 import com.google.common.collect.ImmutableSet;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.AddressMode;
-import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
-import net.irisshaders.iris.ambience.AmbienceRenderTargetPool;
-import net.irisshaders.iris.gl.IrisRenderSystem;
-import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.gl.IrisLimits;
 import net.irisshaders.iris.gl.texture.DepthBufferFormat;
-import net.irisshaders.iris.gl.texture.DepthCopyStrategy;
-import net.irisshaders.iris.platform.IrisPlatformHelpers;
 import net.irisshaders.iris.shaderpack.properties.PackDirectives;
 import net.irisshaders.iris.shaderpack.properties.PackRenderTargetDirectives;
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2i;
 import org.joml.Vector4f;
-import org.lwjgl.opengl.GL20C;
-import org.lwjgl.opengl.GL21C;
-import org.lwjgl.opengl.GL30C;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
+import java.util.stream.IntStream;
 
 public class RenderTargets {
 	private final RenderTarget[] targets;
-	private final AmbienceRenderTargetPool.ResourceRef[] targetRefs;
+	private RenderTargetMipmapState plannedMipmaps = RenderTargetMipmapState.BASE;
+	private final RenderFramebuffer depthSourceFb;
+	private final RenderFramebuffer noTranslucentsDestFb;
+	private final RenderFramebuffer noHandDestFb;
+	private final List<RenderFramebuffer> ownedFramebuffers;
+	private final Int2ObjectMap<PackRenderTargetDirectives.RenderTargetSettings> targetSettingsMap;
+	private final PackDirectives packDirectives;
 	private GpuTexture noTranslucents;
 	private GpuTexture noHand;
-	private AmbienceRenderTargetPool.ResourceRef depthCopiesRef;
-	private final GlFramebuffer depthSourceFb;
-	private final GlFramebuffer noTranslucentsDestFb;
-	private final GlFramebuffer noHandDestFb;
-	private final List<GlFramebuffer> ownedFramebuffers;
-	private final Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> targetSettingsMap;
-	private final PackDirectives packDirectives;
-	private final AmbienceRenderTargetPool ambiencePool;
-	private final AmbienceRenderTargetPool.Allocation ambienceAllocation;
 	private GpuTexture currentDepthTexture;
 	private DepthBufferFormat currentDepthFormat;
-	private DepthCopyStrategy copyStrategy;
 	private int cachedWidth;
 	private int cachedHeight;
 	private boolean fullClearRequired;
-	private boolean translucentDepthDirty;
-	private boolean handDepthDirty;
 
 	private int cachedDepthBufferVersion;
 	private boolean destroyed;
+	// Ambience profile pipelines share their targets through the pool; these refs release them on destroy.
+	@Nullable
+	private final AmbienceRenderTargetPool ambiencePool;
+	@Nullable
+	private final AmbienceRenderTargetPool.Allocation ambienceAllocation;
+	private final AmbienceRenderTargetPool.ResourceRef[] targetRefs;
+	@Nullable
+	private AmbienceRenderTargetPool.ResourceRef depthCopiesRef;
 
-	public RenderTargets(int width, int height, GpuTexture depthTexture, int depthBufferVersion, DepthBufferFormat depthFormat, Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> renderTargets, PackDirectives packDirectives) {
+	public RenderTargets(int width, int height, GpuTexture depthTexture, int depthBufferVersion, DepthBufferFormat depthFormat,
+		Int2ObjectMap<PackRenderTargetDirectives.RenderTargetSettings> renderTargets, PackDirectives packDirectives) {
 		this(width, height, depthTexture, depthBufferVersion, depthFormat, renderTargets, packDirectives, null, null);
 	}
 
-	public RenderTargets(int width, int height, GpuTexture depthTexture, int depthBufferVersion, DepthBufferFormat depthFormat, Map<Integer, PackRenderTargetDirectives.RenderTargetSettings> renderTargets, PackDirectives packDirectives, AmbienceRenderTargetPool ambiencePool, AmbienceRenderTargetPool.Allocation ambienceAllocation) {
+	public RenderTargets(int width, int height, GpuTexture depthTexture, int depthBufferVersion, DepthBufferFormat depthFormat,
+		Int2ObjectMap<PackRenderTargetDirectives.RenderTargetSettings> renderTargets, PackDirectives packDirectives,
+		@Nullable AmbienceRenderTargetPool ambiencePool, @Nullable AmbienceRenderTargetPool.Allocation ambienceAllocation) {
+		if (ambiencePool != null && ambienceAllocation == null) {
+			throw new IllegalArgumentException("Pooled render targets require an ambience allocation owner");
+		}
+		this.ambiencePool = ambiencePool;
+		this.ambienceAllocation = ambienceAllocation;
 		targets = new RenderTarget[renderTargets.size()];
 		targetRefs = new AmbienceRenderTargetPool.ResourceRef[renderTargets.size()];
 
 		targetSettingsMap = renderTargets;
 		this.packDirectives = packDirectives;
-		this.ambiencePool = ambiencePool;
-		this.ambienceAllocation = ambienceAllocation;
-		if (ambiencePool != null && ambienceAllocation == null) {
-			throw new IllegalArgumentException("Pooled render targets require an ambience allocation owner");
-		}
 
 		this.currentDepthTexture = depthTexture;
 		this.currentDepthFormat = depthFormat;
-		this.copyStrategy = DepthCopyStrategy.fastest(currentDepthFormat.isCombinedStencil());
-
 		this.cachedWidth = width;
 		this.cachedHeight = height;
 		this.cachedDepthBufferVersion = depthBufferVersion;
 
 		this.ownedFramebuffers = new ArrayList<>();
 
-		// NB: Make sure all buffers are cleared so that they don't contain undefined
-		// data. Otherwise very weird things can happen.
 		fullClearRequired = true;
 
 		this.depthSourceFb = createFramebufferWritingToMain(new int[]{0});
 
-		GpuFormat mojangDepthFormat = depthFormat.toMojang();
-
-		if (ambiencePool == null) {
-			this.noTranslucents = RenderSystem.getDevice().createTexture("Depth / Opaque", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, mojangDepthFormat, width, height, 1, 1);
-			this.noHand = RenderSystem.getDevice().createTexture("Depth / Before Hand", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, mojangDepthFormat, width, height, 1, 1);
-		} else {
-			AmbienceRenderTargetPool.AcquiredDepthCopies acquired = ambiencePool.acquireMainDepthCopies(ambienceAllocation, width, height, mojangDepthFormat);
-			this.noTranslucents = acquired.copies().first();
-			this.noHand = acquired.copies().second();
-			this.depthCopiesRef = acquired.ref();
-		}
+		this.allocateDepthCopies(depthFormat.toMojang(), width, height);
 
 		this.noTranslucentsDestFb = createFramebufferWritingToMain(new int[]{0});
 		this.noTranslucentsDestFb.addDepthAttachment(this.noTranslucents);
 
 		this.noHandDestFb = createFramebufferWritingToMain(new int[]{0});
 		this.noHandDestFb.addDepthAttachment(this.noHand);
+	}
 
-		this.translucentDepthDirty = true;
-		this.handDepthDirty = true;
+	public RenderTargetMipmapState plannedMipmaps() {
+		return this.plannedMipmaps;
+	}
+
+	public void planMipmaps(Set<Integer> buffers, Set<Integer> flipped) {
+		this.plannedMipmaps = this.plannedMipmaps.afterGeneration(buffers, flipped);
 	}
 
 	public void destroy() {
 		destroyed = true;
 
-		for (GlFramebuffer owned : ownedFramebuffers) {
+		for (RenderFramebuffer owned : this.ownedFramebuffers) {
 			owned.destroy();
 		}
 
@@ -118,6 +109,7 @@ public class RenderTargets {
 				target.destroy();
 			}
 		}
+
 		for (int i = 0; i < targetRefs.length; i++) {
 			if (targetRefs[i] != null) {
 				targetRefs[i].close();
@@ -125,84 +117,49 @@ public class RenderTargets {
 			}
 		}
 
-		if (ambiencePool == null) {
-			noTranslucents.close();
-			noHand.close();
-		} else if (depthCopiesRef != null) {
-			depthCopiesRef.close();
-			depthCopiesRef = null;
+		this.releaseDepthCopies();
+	}
+
+	private void allocateDepthCopies(GpuFormat format, int width, int height) {
+		if (this.ambiencePool == null) {
+			this.noTranslucents = RenderSystem.getDevice()
+				.createTexture("Depth / Opaque", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, format, width, height, 1, 1);
+			this.noHand = RenderSystem.getDevice()
+				.createTexture("Depth / Before Hand", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, format, width, height, 1, 1);
+			return;
 		}
+
+		AmbienceRenderTargetPool.AcquiredDepthCopies acquired = this.ambiencePool.acquireMainDepthCopies(this.ambienceAllocation, width, height, format);
+		this.noTranslucents = acquired.copies().first();
+		this.noHand = acquired.copies().second();
+		this.depthCopiesRef = acquired.ref();
+	}
+
+	private void releaseDepthCopies() {
+		if (this.ambiencePool == null) {
+			this.noTranslucents.close();
+			this.noHand.close();
+		} else if (this.depthCopiesRef != null) {
+			this.depthCopiesRef.close();
+			this.depthCopiesRef = null;
+		}
+	}
+
+	public GpuTextureView getDepthTextureView(int index) {
+		return switch (index) {
+			case 0 -> this.depthSourceFb.getDepthView();
+			case 1 -> this.noTranslucentsDestFb.getDepthView();
+			case 2 -> this.noHandDestFb.getDepthView();
+			default -> throw new IllegalArgumentException("invalid depth texture: " + index);
+		};
+	}
+
+	public int maxDrawBuffers() {
+		return IrisLimits.maxColorAttachments();
 	}
 
 	public int getRenderTargetCount() {
 		return targets.length;
-	}
-
-	public int getCreatedTargetCount() {
-		int count = 0;
-
-		for (RenderTarget target : targets) {
-			if (target != null) {
-				count++;
-			}
-		}
-
-		return count;
-	}
-
-	public String describeCreatedTargets() {
-		StringBuilder builder = new StringBuilder();
-
-		for (int i = 0; i < targets.length; i++) {
-			RenderTarget target = targets[i];
-			if (target == null) {
-				continue;
-			}
-
-			if (!builder.isEmpty()) {
-				builder.append(',');
-			}
-
-			builder.append(i)
-				.append('=')
-				.append(target.getWidth())
-				.append('x')
-				.append(target.getHeight())
-				.append('/')
-				.append(target.getInternalFormat());
-		}
-
-		return builder.isEmpty() ? "none" : builder.toString();
-	}
-
-	public String describeTargetPresence(int... indices) {
-		StringBuilder builder = new StringBuilder();
-
-		for (int index : indices) {
-			if (!builder.isEmpty()) {
-				builder.append(',');
-			}
-
-			boolean inRange = index >= 0 && index < targets.length;
-			RenderTarget target = inRange ? targets[index] : null;
-
-			builder.append(index).append('=');
-			if (target != null) {
-				builder.append(target.getWidth())
-					.append('x')
-					.append(target.getHeight())
-					.append('/')
-					.append(target.getInternalFormat());
-			} else if (targetSettingsMap.containsKey(index)) {
-				builder.append("declared");
-			} else if (!inRange) {
-				builder.append("out-of-range");
-			} else {
-				builder.append("absent");
-			}
-		}
-
-		return builder.toString();
 	}
 
 	public RenderTarget get(int index) {
@@ -222,63 +179,120 @@ public class RenderTargets {
 			throw new IllegalStateException("Tried to use destroyed RenderTargets");
 		}
 
-		if (targets[index] != null) return targets[index];
+		if (this.targets[index] != null) {
+			return this.targets[index];
+		}
 
 		create(index);
 
 		return targets[index];
 	}
 
+	private void create(int index) {
+		PackRenderTargetDirectives.RenderTargetSettings settings = targetSettingsMap.get(index);
+		Vector2i dimensions = packDirectives.getTextureScaleOverride(index, cachedWidth, cachedHeight);
+		if (ambiencePool == null) {
+			targets[index] = RenderTarget.builder().setDimensions(dimensions.x, dimensions.y).setName("colortex" + index)
+				.setInternalFormat(settings.getInternalFormat()).setPixelFormat(settings.getInternalFormat().getPixelFormat()).build();
+			return;
+		}
+
+		AmbienceRenderTargetPool.AcquiredRenderTarget acquired = ambiencePool.acquireMainColorTarget(ambienceAllocation, index, dimensions.x,
+			dimensions.y, settings.getInternalFormat(), settings.getInternalFormat().getPixelFormat());
+		targets[index] = acquired.target();
+		targetRefs[index] = acquired.ref();
+	}
+
 	/**
-	 * Pooled color targets are shared between ambience profiles and resized in place by whichever profile
-	 * acquired them last, while each profile's RenderTargets only tracks the window size. On reactivation,
-	 * re-acquire every target whose pooled texture no longer has the size this profile expects.
+	 * Pooled color targets are shared between ambience profiles and resized by whichever profile used them last.
+	 * On reactivation, resize every pooled target back to the size this profile expects.
 	 */
 	public void resyncPooledTargetSizes() {
 		if (ambiencePool == null) {
 			return;
 		}
+
 		boolean changed = false;
 		for (int i = 0; i < targets.length; i++) {
 			if (targets[i] == null) {
 				continue;
 			}
 			Vector2i expected = packDirectives.getTextureScaleOverride(i, cachedWidth, cachedHeight);
-			if (!ambiencePool.mainColorTargetHasSize(i, targets[i].getInternalFormat(), targets[i].getInternalFormat().getPixelFormat(), expected.x, expected.y)) {
-				create(i);
+			if (targets[i].getWidth() != expected.x || targets[i].getHeight() != expected.y) {
+				targets[i].resize(expected.x, expected.y);
 				changed = true;
 			}
 		}
 		if (changed) {
-			refreshDepthCopyFramebufferColorAttachments();
 			fullClearRequired = true;
 		}
 	}
 
-	private void create(int index) {
-		PackRenderTargetDirectives.RenderTargetSettings settings = targetSettingsMap.get(index);
-		Vector2i dimensions = packDirectives.getTextureScaleOverride(index, cachedWidth, cachedHeight);
-		RenderTarget.Builder builder = RenderTarget.builder().setDimensions(dimensions.x, dimensions.y)
-			.setName("colortex" + index)
-			.setInternalFormat(settings.getInternalFormat())
-			.setPixelFormat(settings.getInternalFormat().getPixelFormat());
+	public void forceFullClear() {
+		fullClearRequired = true;
+	}
 
-		if (ambiencePool == null) {
-			targets[index] = builder.build();
-		} else {
-			AmbienceRenderTargetPool.AcquiredRenderTarget acquired = ambiencePool.acquireMainColorTarget(ambienceAllocation, index, dimensions.x, dimensions.y,
-				settings.getInternalFormat(), settings.getInternalFormat().getPixelFormat());
-			RenderTarget previousTarget = targets[index];
-			AmbienceRenderTargetPool.ResourceRef previousRef = targetRefs[index];
-			targets[index] = acquired.target();
-			targetRefs[index] = acquired.ref();
-			if (previousTarget != null) {
-				previousTarget.destroy();
-			}
-			if (previousRef != null) {
-				previousRef.close();
+	/** Clears both textures of a target if the pack created it. Returns how many textures were cleared. */
+	public int clearTargetPairIfPresent(int index, Vector4f clearColor) {
+		if (destroyed) {
+			throw new IllegalStateException("Tried to use destroyed RenderTargets");
+		}
+
+		if (index < 0 || index >= targets.length || targets[index] == null) {
+			return 0;
+		}
+
+		RenderTarget target = targets[index];
+		Iris.getRenderBackend().clearColors(List.of(target.getTextureView(false, false), target.getTextureView(true, false)), clearColor);
+		return 2;
+	}
+
+	public int getCreatedTargetCount() {
+		int count = 0;
+		for (RenderTarget target : targets) {
+			if (target != null) {
+				count++;
 			}
 		}
+		return count;
+	}
+
+	public String describeCreatedTargets() {
+		StringBuilder builder = new StringBuilder();
+		for (int i = 0; i < targets.length; i++) {
+			RenderTarget target = targets[i];
+			if (target == null) {
+				continue;
+			}
+			if (!builder.isEmpty()) {
+				builder.append(',');
+			}
+			builder.append(i).append('=').append(target.getWidth()).append('x').append(target.getHeight()).append('/')
+				.append(target.getInternalFormat());
+		}
+		return builder.isEmpty() ? "none" : builder.toString();
+	}
+
+	public String describeTargetPresence(int... indices) {
+		StringBuilder builder = new StringBuilder();
+		for (int index : indices) {
+			if (!builder.isEmpty()) {
+				builder.append(',');
+			}
+			boolean inRange = index >= 0 && index < targets.length;
+			RenderTarget target = inRange ? targets[index] : null;
+			builder.append(index).append('=');
+			if (target != null) {
+				builder.append(target.getWidth()).append('x').append(target.getHeight()).append('/').append(target.getInternalFormat());
+			} else if (targetSettingsMap.containsKey(index)) {
+				builder.append("declared");
+			} else if (!inRange) {
+				builder.append("out-of-range");
+			} else {
+				builder.append("absent");
+			}
+		}
+		return builder.toString();
 	}
 
 	public GpuTexture getDepthTexture() {
@@ -297,7 +311,8 @@ public class RenderTargets {
 		return noHand;
 	}
 
-	public boolean resizeIfNeeded(int newDepthBufferVersion, GpuTexture newDepthTextureId, int newWidth, int newHeight, DepthBufferFormat newDepthFormat, PackDirectives packDirectives) {
+	public boolean resizeIfNeeded(int newDepthBufferVersion, GpuTexture newDepthTextureId, int newWidth, int newHeight,
+		DepthBufferFormat newDepthFormat, PackDirectives packDirectives) {
 		boolean recreateDepth = false;
 		if (cachedDepthBufferVersion != newDepthBufferVersion) {
 			recreateDepth = true;
@@ -310,56 +325,22 @@ public class RenderTargets {
 
 		if (depthFormatChanged) {
 			currentDepthFormat = newDepthFormat;
-			// Might need a new copy strategy
-			copyStrategy = DepthCopyStrategy.fastest(currentDepthFormat.isCombinedStencil());
 		}
 
 		if (depthFormatChanged || sizeChanged) {
-			GpuFormat mojangDepthFormat = newDepthFormat.toMojang();
-			AmbienceRenderTargetPool.ResourceRef previousDepthCopiesRef = null;
-
-			if (ambiencePool == null) {
-				// Reallocate depth buffers
-				noTranslucents.close();
-				noHand.close();
-
-				this.noTranslucents = RenderSystem.getDevice().createTexture("Depth / Opaque", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, newDepthTextureId.getFormat(), newWidth, newHeight, 1, 1);
-				this.noHand = RenderSystem.getDevice().createTexture("Depth / Before Hand", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, newDepthTextureId.getFormat(), newWidth, newHeight, 1, 1);
-			} else {
-				previousDepthCopiesRef = depthCopiesRef;
-				AmbienceRenderTargetPool.AcquiredDepthCopies acquired = ambiencePool.acquireMainDepthCopies(ambienceAllocation, newWidth, newHeight, mojangDepthFormat);
-				this.noTranslucents = acquired.copies().first();
-				this.noHand = acquired.copies().second();
-				this.depthCopiesRef = acquired.ref();
-			}
-
-			// TODO: linear horrors
+			this.releaseDepthCopies();
+			this.allocateDepthCopies(newDepthTextureId.getFormat(), newWidth, newHeight);
 
 			this.noTranslucentsDestFb.addDepthAttachment(this.noTranslucents);
 			this.noHandDestFb.addDepthAttachment(this.noHand);
-			if (previousDepthCopiesRef != null) {
-				previousDepthCopiesRef.close();
-			}
-
-			this.translucentDepthDirty = true;
-			this.handDepthDirty = true;
 
 			recreateDepth = true;
 		}
 
 		if (recreateDepth) {
-			// Re-attach the depth textures with the new depth texture ID, since Minecraft re-creates
-			// the depth texture when resizing its render targets.
-			//
-			// I'm not sure if our framebuffers holding on to the old depth texture between frames
-			// could be a concern, in the case of resizing and similar. I think it should work
-			// based on what I've seen of the spec, though - it seems like deleting a texture
-			// automatically detaches it from its framebuffers.
-			for (GlFramebuffer framebuffer : ownedFramebuffers) {
-				// Only re-attach Minecraft's depth to framebuffers whose depth WE manage. Distant
-				// Horizons framebuffers own their depth (attached via addDepthAttachmentBypass) and
-				// must not be clobbered here, or DH renders/writes against Minecraft's depth buffer.
-				if (framebuffer.hasIrisManagedDepthAttachment()) {
+
+			for (RenderFramebuffer framebuffer : this.ownedFramebuffers) {
+				if (framebuffer.hasDepthAttachment() && framebuffer != this.noTranslucentsDestFb && framebuffer != this.noHandDestFb) {
 					framebuffer.addDepthAttachment(newDepthTextureId);
 				}
 			}
@@ -371,16 +352,8 @@ public class RenderTargets {
 
 			for (int i = 0; i < targets.length; i++) {
 				if (targets[i] != null) {
-					if (ambiencePool == null) {
-						targets[i].resize(packDirectives.getTextureScaleOverride(i, newWidth, newHeight));
-					} else {
-						create(i);
-					}
+					targets[i].resize(packDirectives.getTextureScaleOverride(i, newWidth, newHeight));
 				}
-			}
-
-			if (ambiencePool != null) {
-				refreshDepthCopyFramebufferColorAttachments();
 			}
 
 			fullClearRequired = true;
@@ -390,27 +363,13 @@ public class RenderTargets {
 	}
 
 	public void copyPreTranslucentDepth() {
-		if (translucentDepthDirty) {
-			translucentDepthDirty = false;
-			GlStateManager._bindTexture(noTranslucents.iris$getGlId());
-			depthSourceFb.bindAsReadBuffer();
-			IrisRenderSystem.copyTexImage2D(GL20C.GL_TEXTURE_2D, 0, currentDepthFormat.getGlInternalFormat(), 0, 0, cachedWidth, cachedHeight, 0);
-		} else {
-			copyStrategy.copy(depthSourceFb, getDepthTexture().iris$getGlId(), noTranslucentsDestFb, noTranslucents.iris$getGlId(),
-				getCurrentWidth(), getCurrentHeight());
-		}
+		RenderSystem.getDevice().createCommandEncoder()
+			.copyTextureToTexture(this.currentDepthTexture, this.noTranslucents, 0, 0, 0, 0, 0, this.cachedWidth, this.cachedHeight);
 	}
 
 	public void copyPreHandDepth() {
-		if (handDepthDirty) {
-			handDepthDirty = false;
-			GlStateManager._bindTexture(noHand.iris$getGlId());
-			depthSourceFb.bindAsReadBuffer();
-			IrisRenderSystem.copyTexImage2D(GL20C.GL_TEXTURE_2D, 0, currentDepthFormat.getGlInternalFormat(), 0, 0, cachedWidth, cachedHeight, 0);
-		} else {
-			copyStrategy.copy(depthSourceFb, getDepthTexture().iris$getGlId(), noHandDestFb, noHand.iris$getGlId(),
-				getCurrentWidth(), getCurrentHeight());
-		}
+		RenderSystem.getDevice().createCommandEncoder()
+			.copyTextureToTexture(this.currentDepthTexture, this.noHand, 0, 0, 0, 0, 0, this.cachedWidth, this.cachedHeight);
 	}
 
 	public boolean isFullClearRequired() {
@@ -421,68 +380,15 @@ public class RenderTargets {
 		fullClearRequired = false;
 	}
 
-	public void forceFullClear() {
-		fullClearRequired = true;
-		translucentDepthDirty = true;
-		handDepthDirty = true;
-	}
-
-	public int clearTargetPairIfPresent(int index, Vector4f clearColor) {
-		if (destroyed) {
-			throw new IllegalStateException("Tried to use destroyed RenderTargets");
-		}
-
-		if (index < 0 || index >= targets.length) {
-			return 0;
-		}
-
-		RenderTarget target = targets[index];
-		if (target == null) {
-			return 0;
-		}
-
-		clearTexture(target.getMainTexture(), target.getWidth(), target.getHeight(), clearColor);
-		clearTexture(target.getAltTexture(), target.getWidth(), target.getHeight(), clearColor);
-		return 2;
-	}
-
-	private void clearTexture(int texture, int width, int height, Vector4f clearColor) {
-		GlFramebuffer framebuffer = new GlFramebuffer();
-
-		try {
-			framebuffer.addColorAttachment(0, texture);
-			framebuffer.drawBuffers(new int[]{0});
-			framebuffer.readBuffer(0);
-
-			int status = framebuffer.getStatus();
-			if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
-				throw new IllegalStateException("Unexpected error while clearing render target texture: Status: " + status);
-			}
-
-			GlStateManager._viewport(0, 0, width, height);
-			IrisRenderSystem.clearColor(clearColor.x, clearColor.y, clearColor.z, clearColor.w);
-			GlStateManager._clear(GL21C.GL_COLOR_BUFFER_BIT);
-		} finally {
-			framebuffer.destroy();
-		}
-	}
-
-	private void refreshDepthCopyFramebufferColorAttachments() {
-		int mainColor = getOrCreate(0).getMainTexture();
-		depthSourceFb.addColorAttachment(0, mainColor);
-		noTranslucentsDestFb.addColorAttachment(0, mainColor);
-		noHandDestFb.addColorAttachment(0, mainColor);
-	}
-
-	public GlFramebuffer createFramebufferWritingToMain(int[] drawBuffers) {
+	public RenderFramebuffer createFramebufferWritingToMain(int[] drawBuffers) {
 		return createFullFramebuffer(false, drawBuffers);
 	}
 
-	public GlFramebuffer createFramebufferWritingToAlt(int[] drawBuffers) {
+	public RenderFramebuffer createFramebufferWritingToAlt(int[] drawBuffers) {
 		return createFullFramebuffer(true, drawBuffers);
 	}
 
-	public GlFramebuffer createClearFramebuffer(boolean alt, int[] clearBuffers) {
+	public RenderFramebuffer createClearFramebuffer(boolean alt, int[] clearBuffers) {
 		ImmutableSet<Integer> stageWritesToMain = ImmutableSet.of();
 
 		if (!alt) {
@@ -504,23 +410,21 @@ public class RenderTargets {
 		return inverted.build();
 	}
 
-	private GlFramebuffer createEmptyFramebuffer() {
-		GlFramebuffer framebuffer = new GlFramebuffer();
+	private RenderFramebuffer createEmptyFramebuffer() {
+		RenderFramebuffer framebuffer = new RenderFramebuffer();
 		ownedFramebuffers.add(framebuffer);
 
 		framebuffer.addDepthAttachment(currentDepthTexture);
 
-		// NB: Before OpenGL 3.0, all framebuffers are required to have a color
-		// attachment no matter what.
-		framebuffer.addColorAttachment(0, getOrCreate(0).getMainTexture());
-		framebuffer.noDrawBuffers();
+		framebuffer.addColorAttachment(0, this.getOrCreate(0), false);
+		framebuffer.disableDrawBuffers();
 
 		return framebuffer;
 	}
 
-	public GlFramebuffer createDHFramebuffer(ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
+	public RenderFramebuffer createDHFramebuffer(ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
 		if (drawBuffers.length == 0) {
-			return createDHEmptyFramebuffer();
+			return createEmptyFramebuffer();
 		}
 
 		ImmutableSet<Integer> stageWritesToMain = invert(stageWritesToAlt, drawBuffers);
@@ -528,92 +432,52 @@ public class RenderTargets {
 		return createColorFramebuffer(stageWritesToMain, drawBuffers);
 	}
 
-	// Distant Horizons framebuffers must never receive Minecraft's depth texture: DH owns its depth
-	// attachment and binds it out-of-band (GlFramebuffer.addDepthAttachmentBypass). createEmptyFramebuffer
-	// attaches the main depth, which would clobber DH's depth, so DH needs its own color-only empty FB.
-	private GlFramebuffer createDHEmptyFramebuffer() {
-		GlFramebuffer framebuffer = new GlFramebuffer();
-		ownedFramebuffers.add(framebuffer);
 
-		// NB: Before OpenGL 3.0, all framebuffers are required to have a color attachment no matter what.
-		framebuffer.addColorAttachment(0, getOrCreate(0).getMainTexture());
-		framebuffer.noDrawBuffers();
-
-		return framebuffer;
-	}
-
-	// Color-only refresh for Distant Horizons framebuffers after the pooled color targets are swapped on
-	// resize. Deliberately does NOT touch the depth attachment (unlike refreshGbufferFramebuffer) — DH
-	// re-binds its own depth each frame in DHCompatInternal.reconnectDHTextures.
-	public void refreshDHFramebuffer(GlFramebuffer framebuffer, ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
-		if (drawBuffers.length == 0) {
-			framebuffer.addColorAttachment(0, getOrCreate(0).getMainTexture());
-			framebuffer.noDrawBuffers();
-			return;
+	public RenderFramebuffer createMergedFramebuffer(ColorAttachmentPlan plan, boolean withDepth) {
+		if (plan.targets().size() > this.maxDrawBuffers()) {
+			throw new IllegalArgumentException("too many merged color attachments");
 		}
 
-		refreshColorFramebuffer(framebuffer, stageWritesToAlt, drawBuffers);
+		RenderFramebuffer framebuffer = new RenderFramebuffer();
+
+		try {
+			for (int i = 0; i < plan.targets().size(); i++) {
+				var target = plan.targets().get(i);
+				framebuffer.addColorAttachment(i, this.getOrCreate(target.index()), target.alt());
+			}
+
+			framebuffer.setDrawBuffers(IntStream.range(0, plan.targets().size()).toArray());
+
+			if (withDepth) {
+				framebuffer.addDepthAttachment(this.currentDepthTexture);
+			}
+
+			framebuffer.validateAttachments();
+			this.ownedFramebuffers.add(framebuffer);
+
+			return framebuffer;
+		} catch (RuntimeException | Error exception) {
+			framebuffer.destroy();
+
+			throw exception;
+		}
 	}
 
-
-	public GlFramebuffer createGbufferFramebuffer(ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
+	public RenderFramebuffer createGbufferFramebuffer(ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
 		if (drawBuffers.length == 0) {
 			return createEmptyFramebuffer();
 		}
 
 		ImmutableSet<Integer> stageWritesToMain = invert(stageWritesToAlt, drawBuffers);
 
-		GlFramebuffer framebuffer = createColorFramebuffer(stageWritesToMain, drawBuffers);
+		RenderFramebuffer framebuffer = this.createColorFramebuffer(stageWritesToMain, drawBuffers);
 
 		framebuffer.addDepthAttachment(currentDepthTexture);
 
 		return framebuffer;
 	}
 
-	public void refreshGbufferFramebuffer(GlFramebuffer framebuffer, ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
-		if (drawBuffers.length == 0) {
-			framebuffer.addDepthAttachment(currentDepthTexture);
-			framebuffer.addColorAttachment(0, getOrCreate(0).getMainTexture());
-			framebuffer.noDrawBuffers();
-			return;
-		}
-
-		refreshColorFramebuffer(framebuffer, stageWritesToAlt, drawBuffers);
-		framebuffer.addDepthAttachment(currentDepthTexture);
-	}
-
-	public void refreshColorFramebuffer(GlFramebuffer framebuffer, ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
-		if (drawBuffers.length == 0) {
-			throw new IllegalArgumentException("Framebuffer must have at least one color buffer");
-		}
-
-		ImmutableSet<Integer> stageWritesToMain = invert(stageWritesToAlt, drawBuffers);
-		int[] actualDrawBuffers = new int[drawBuffers.length];
-
-		for (int i = 0; i < drawBuffers.length; i++) {
-			actualDrawBuffers[i] = i;
-
-			if (drawBuffers[i] >= getRenderTargetCount()) {
-				throw new IllegalStateException("Render target with index " + drawBuffers[i] + " is not supported, only "
-					+ getRenderTargetCount() + " render targets are supported.");
-			}
-
-			RenderTarget target = this.getOrCreate(drawBuffers[i]);
-			int textureId = stageWritesToMain.contains(drawBuffers[i]) ? target.getMainTexture() : target.getAltTexture();
-
-			framebuffer.addColorAttachment(i, textureId);
-		}
-
-		framebuffer.drawBuffers(actualDrawBuffers);
-		framebuffer.readBuffer(0);
-
-		int status = framebuffer.getStatus();
-		if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
-			throw new IllegalStateException("Unexpected error while refreshing framebuffer: Draw buffers " + Arrays.toString(actualDrawBuffers) + " Status: " + status);
-		}
-	}
-
-	private GlFramebuffer createFullFramebuffer(boolean clearsAlt, int[] drawBuffers) {
+	private RenderFramebuffer createFullFramebuffer(boolean clearsAlt, int[] drawBuffers) {
 		if (drawBuffers.length == 0) {
 			return createEmptyFramebuffer();
 		}
@@ -627,20 +491,20 @@ public class RenderTargets {
 		return createColorFramebufferWithDepth(stageWritesToMain, drawBuffers);
 	}
 
-	public GlFramebuffer createColorFramebufferWithDepth(ImmutableSet<Integer> stageWritesToMain, int[] drawBuffers) {
-		GlFramebuffer framebuffer = createColorFramebuffer(stageWritesToMain, drawBuffers);
+	public RenderFramebuffer createColorFramebufferWithDepth(ImmutableSet<Integer> stageWritesToMain, int[] drawBuffers) {
+		RenderFramebuffer framebuffer = this.createColorFramebuffer(stageWritesToMain, drawBuffers);
 
 		framebuffer.addDepthAttachment(currentDepthTexture);
 
 		return framebuffer;
 	}
 
-	public GlFramebuffer createColorFramebuffer(ImmutableSet<Integer> stageWritesToMain, int[] drawBuffers) {
+	public RenderFramebuffer createColorFramebuffer(ImmutableSet<Integer> stageWritesToMain, int[] drawBuffers) {
 		if (drawBuffers.length == 0) {
 			throw new IllegalArgumentException("Framebuffer must have at least one color buffer");
 		}
 
-		GlFramebuffer framebuffer = new GlFramebuffer();
+		RenderFramebuffer framebuffer = new RenderFramebuffer();
 		ownedFramebuffers.add(framebuffer);
 
 		int[] actualDrawBuffers = new int[drawBuffers.length];
@@ -649,33 +513,25 @@ public class RenderTargets {
 			actualDrawBuffers[i] = i;
 
 			if (drawBuffers[i] >= getRenderTargetCount()) {
-				// TODO: This causes resource leaks, also we should really verify this in the shaderpack parser...
+
 				framebuffer.destroy();
 				ownedFramebuffers.remove(framebuffer);
-				throw new IllegalStateException("Render target with index " + drawBuffers[i] + " is not supported, only "
-					+ getRenderTargetCount() + " render targets are supported.");
+				throw new IllegalStateException(
+					"Render target with index " + drawBuffers[i] + " is not supported, only " + getRenderTargetCount() + " render targets are supported.");
 			}
 
 			RenderTarget target = this.getOrCreate(drawBuffers[i]);
-
-			int textureId = stageWritesToMain.contains(drawBuffers[i]) ? target.getMainTexture() : target.getAltTexture();
-
-			framebuffer.addColorAttachment(i, textureId);
+			framebuffer.addColorAttachment(i, target, !stageWritesToMain.contains(drawBuffers[i]));
 		}
 
-		framebuffer.drawBuffers(actualDrawBuffers);
-		framebuffer.readBuffer(0);
+		framebuffer.setDrawBuffers(actualDrawBuffers);
 
-
-		int status = framebuffer.getStatus();
-		if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
-			throw new IllegalStateException("Unexpected error while creating framebuffer: Draw buffers " + Arrays.toString(actualDrawBuffers) + " Status: " + status);
-		}
+		framebuffer.validateAttachments();
 
 		return framebuffer;
 	}
 
-	public void destroyFramebuffer(GlFramebuffer framebuffer) {
+	public void destroyFramebuffer(RenderFramebuffer framebuffer) {
 		framebuffer.destroy();
 		ownedFramebuffers.remove(framebuffer);
 	}

@@ -1199,8 +1199,8 @@ public class EntityPatcher {
 	private static final AutoHintedMatcher<ExternalDeclaration> uniformVec4EntityColor = new AutoHintedMatcher<>(
 		"uniform vec4 entityColor;", ParseShape.EXTERNAL_DECLARATION);
 
-	private static final AutoHintedMatcher<ExternalDeclaration> uniformIntEntityId = new AutoHintedMatcher<>(
-		"uniform int entityId;", ParseShape.EXTERNAL_DECLARATION);
+	private static final AutoHintedMatcher<ExternalDeclaration> uniformIntEntityId = new AutoHintedMatcher<>("uniform int entityId;",
+		ParseShape.EXTERNAL_DECLARATION);
 
 	private static final AutoHintedMatcher<ExternalDeclaration> uniformIntBlockEntityId = new AutoHintedMatcher<>(
 		"uniform int blockEntityId;", ParseShape.EXTERNAL_DECLARATION);
@@ -1209,11 +1209,7 @@ public class EntityPatcher {
 		"uniform int currentRenderedItemId;", ParseShape.EXTERNAL_DECLARATION);
 
 	// Add entity color -> overlay color attribute support.
-	public static void patchOverlayColor(
-		ASTParser t,
-		TranslationUnit tree,
-		Root root,
-		VanillaParameters parameters) {
+	public static void patchOverlayColor(ASTParser t, TranslationUnit tree, Root root, VanillaParameters parameters) {
 		// delete original declaration
 		root.processMatches(t, uniformVec4EntityColor, ASTNode::detachAndDelete);
 
@@ -2182,11 +2178,7 @@ public class EntityPatcher {
 		}
 	}
 
-	public static void patchEntityId(
-		ASTParser t,
-		TranslationUnit tree,
-		Root root,
-		VanillaParameters parameters) {
+	public static void patchEntityId(ASTParser t, TranslationUnit tree, Root root, VanillaParameters parameters) {
 		// delete original declaration
 		root.processMatches(t, uniformIntEntityId, ASTNode::detachAndDelete);
 		root.processMatches(t, uniformIntBlockEntityId, ASTNode::detachAndDelete);

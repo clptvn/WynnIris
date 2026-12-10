@@ -1,47 +1,19 @@
 package net.irisshaders.iris.pathways;
 
-import com.google.common.collect.ImmutableSet;
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import net.irisshaders.iris.gl.IrisRenderSystem;
-import net.irisshaders.iris.gl.program.Program;
-import net.irisshaders.iris.gl.program.ProgramBuilder;
-import net.irisshaders.iris.gl.sampler.GlSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
-import net.irisshaders.iris.mixinterface.CustomPass;
-import net.minecraft.client.Minecraft;
-import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL30C;
+import net.irisshaders.iris.samplers.PackSamplers;
+import net.irisshaders.iris.uniforms.buffer.FrameUniforms;
+import org.joml.Vector2f;
+import org.joml.Vector3f;
 
-import java.util.Optional;
-import java.util.OptionalInt;
-
-import static net.irisshaders.iris.pipeline.CompositeRenderer.COMPOSITE_PIPELINE;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Renders Wynncraft transition screen effects as a fullscreen overlay.
- * Used for both debug testing (F7/F8 keys) and could be used for
- * direct transition rendering independent of text shaders.
  */
 public class WynncraftTransitionRenderer {
-	private static final CustomPass EMPTY_PASS = () -> {};
-
-	private static final String VERTEX_SOURCE = """
-		#version 330 core
-		in vec3 iris_Position;
-		in vec2 iris_UV0;
-		uniform mat4 projection;
-		out vec2 uv;
-		void main() {
-		    gl_Position = projection * vec4(iris_Position, 1.0);
-		    uv = iris_UV0;
-		}
-		""";
-
 	private static final String FRAGMENT_SOURCE = """
 		#version 330 core
 
@@ -104,100 +76,38 @@ public class WynncraftTransitionRenderer {
 		    fragColor = mix(existing, vec4(result.rgb, 1.0), result.a);
 		}
 		""";
-
-	private Program program;
-	private int swapTexture;
-	private net.irisshaders.iris.gl.framebuffer.GlFramebuffer framebuffer;
-	private int width, height;
-
-	// Mutable state set before render()
-	private int colorTexId;
+	private final WynncraftPostPass pass;
+	private final Vector2f screenSize = new Vector2f();
+	private final Vector3f transColor = new Vector3f();
 	private float gameTime;
 	private int transType;
 	private float transProgress;
-	private float transColorR, transColorG, transColorB;
 
-	public WynncraftTransitionRenderer(int width, int height) {
-		rebuild(width, height);
+	public WynncraftTransitionRenderer(PackSamplers samplers, FrameUniforms frameUniforms) {
+		this.pass = new WynncraftPostPass(samplers, frameUniforms, "wynncraftTransition", FRAGMENT_SOURCE, List.of("ColorTex"), uniforms -> uniforms
+			.uniform1f(UniformUpdateFrequency.CUSTOM, "GameTime", () -> this.gameTime)
+			.uniform2f(UniformUpdateFrequency.CUSTOM, "ScreenSize", () -> this.screenSize)
+			.uniform1i(UniformUpdateFrequency.CUSTOM, "TransType", () -> this.transType)
+			.uniform1f(UniformUpdateFrequency.CUSTOM, "TransProgress", () -> this.transProgress)
+			.uniform3f(UniformUpdateFrequency.CUSTOM, "TransColor", () -> this.transColor));
 	}
 
-	public boolean needsRebuild(int width, int height) {
-		return this.width != width || this.height != height;
+	public void prepare(GpuTextureView target) {
+		this.pass.prepare(target);
 	}
 
-	public void rebuild(int width, int height) {
-		if (program != null) destroy();
-		this.width = width;
-		this.height = height;
-
-		ProgramBuilder builder = ProgramBuilder.begin("wynncraftTransition",
-			VERTEX_SOURCE, null, FRAGMENT_SOURCE, ImmutableSet.of());
-
-		builder.uniformMatrix(UniformUpdateFrequency.ONCE, "projection",
-			() -> new org.joml.Matrix4f(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, -1, -1, 0, 1));
-
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "GameTime", () -> gameTime);
-		builder.uniform2f(UniformUpdateFrequency.PER_FRAME, "ScreenSize",
-			() -> new org.joml.Vector2f(width, height));
-		builder.uniform1i(UniformUpdateFrequency.PER_FRAME, "TransType", () -> transType);
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "TransProgress", () -> transProgress);
-		builder.uniform3f(UniformUpdateFrequency.PER_FRAME, "TransColor",
-			() -> new org.joml.Vector3f(transColorR, transColorG, transColorB));
-
-		builder.addDynamicSampler(() -> colorTexId, GlSampler.NEAREST, "ColorTex");
-
-		swapTexture = GlStateManager._genTexture();
-		IrisRenderSystem.texImage2D(swapTexture, GL30C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA8,
-			width, height, 0, GL30C.GL_RGBA, GL30C.GL_UNSIGNED_BYTE, null);
-
-		this.framebuffer = new net.irisshaders.iris.gl.framebuffer.GlFramebuffer();
-		framebuffer.addColorAttachment(0, swapTexture);
-		this.program = builder.build();
-	}
-
-	public void render(com.mojang.renderpearl.backend.opengl.GlTexture colorTex, float gameTime, int type, float progress) {
-		render(colorTex, gameTime, type, progress, 0x000000);
-	}
-
-	public void render(com.mojang.renderpearl.backend.opengl.GlTexture colorTex, float gameTime, int type, float progress, int rgbColor) {
+	public void render(GpuTextureView colorTex, float gameTime, int type, float progress, int rgbColor) {
 		if (type <= 0) return;
 
-		this.colorTexId = colorTex.iris$getGlId();
 		this.gameTime = gameTime;
 		this.transType = type;
 		this.transProgress = progress;
-		this.transColorR = ((rgbColor >> 16) & 0xFF) / 255.0f;
-		this.transColorG = ((rgbColor >> 8) & 0xFF) / 255.0f;
-		this.transColorB = (rgbColor & 0xFF) / 255.0f;
-
-		GpuBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(6);
-		var indexType = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).type();
-
-		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-			() -> "Wynncraft Transition",
-			Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(),
-			Optional.empty())) {
-
-			pass.setPipeline(RenderSystem.getCompiledPipeline(COMPOSITE_PIPELINE));
-			pass.iris$setCustomPass(EMPTY_PASS);
-
-			program.use();
-			framebuffer.bind();
-
-			pass.setIndexBuffer(indices, indexType);
-			pass.setVertexBuffer(0, FullScreenQuadRenderer.INSTANCE.getQuad().slice());
-			pass.drawIndexed(6, 1, 0, 0, 0);
-		}
-		Program.unbind();
-
-		framebuffer.bindAsReadBuffer();
-		IrisRenderSystem.copyTexSubImage2D(colorTex.glId(), GL11C.GL_TEXTURE_2D,
-			0, 0, 0, 0, 0, width, height);
+		this.screenSize.set(colorTex.getWidth(0), colorTex.getHeight(0));
+		this.transColor.set(((rgbColor >> 16) & 0xFF) / 255.0f, ((rgbColor >> 8) & 0xFF) / 255.0f, (rgbColor & 0xFF) / 255.0f);
+		this.pass.render(colorTex, Map.of("ColorTex", colorTex));
 	}
 
 	public void destroy() {
-		if (program != null) { program.destroy(); program = null; }
-		if (framebuffer != null) { framebuffer.destroy(); framebuffer = null; }
-		if (swapTexture != 0) { GlStateManager._deleteTexture(swapTexture); swapTexture = 0; }
+		this.pass.destroy();
 	}
 }

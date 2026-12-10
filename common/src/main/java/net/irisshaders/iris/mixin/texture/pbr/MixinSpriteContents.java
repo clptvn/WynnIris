@@ -17,18 +17,11 @@ public class MixinSpriteContents implements SpriteContentsExtension {
 	@Unique
 	private PBRSpriteHolder pbrHolder;
 
-	@Inject(method = "close()V", at = @At("TAIL"), remap = false)
-	private void iris$onTailClose(CallbackInfo ci) {
-		if (pbrHolder != null) {
-			pbrHolder.close();
-		}
-	}
-
 	@Dynamic("Added by Sodium")
 	@SuppressWarnings("target")
 	@Inject(method = "sodium$setActive(Z)V", at = @At("TAIL"), remap = false, require = 0)
 	private void iris$onTailMarkActive(CallbackInfo ci) {
-		PBRSpriteHolder pbrHolder = ((SpriteContentsExtension) this).getPBRHolder();
+		PBRSpriteHolder pbrHolder = this.getPBRHolder();
 		if (pbrHolder != null) {
 			TextureAtlasSprite normalSprite = pbrHolder.getNormalSprite();
 			TextureAtlasSprite specularSprite = pbrHolder.getSpecularSprite();

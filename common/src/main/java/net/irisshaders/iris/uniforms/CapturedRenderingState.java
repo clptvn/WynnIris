@@ -1,9 +1,11 @@
 package net.irisshaders.iris.uniforms;
 
+import net.irisshaders.iris.gl.blending.BlendMode;
 import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
+import org.joml.Vector4i;
 
 public class CapturedRenderingState {
 
@@ -29,8 +31,7 @@ public class CapturedRenderingState {
 
 	private float currentAlphaTest;
 	private float cloudTime;
-
-	private CapturedRenderingState() {}
+	private BlendMode blend;
 
 	public Matrix4fc getGbufferModelView() {
 		return gbufferModelView;
@@ -181,4 +182,15 @@ public class CapturedRenderingState {
 	public void resetTextureReloadCount() {
 		this.textureReloadCount = 0;
 	}
+
+	public void setBlendMode(BlendMode value) {
+		this.blend = value;
+	}
+
+	public Vector4i getBlendFunction() {
+		return this.blend == null ? new Vector4i() : new Vector4i(this.blend.srcRgb(), this.blend.dstRgb(), this.blend.srcAlpha(),
+			this.blend.dstAlpha());
+	}
+
+
 }

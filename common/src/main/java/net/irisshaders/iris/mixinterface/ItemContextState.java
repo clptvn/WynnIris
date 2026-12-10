@@ -8,6 +8,7 @@ public interface ItemContextState {
 	void setDisplayItem(Item itemStack, Identifier location, ItemDisplayContext displayContext);
 
 	Item getDisplayItem();
+
 	Identifier getDisplayItemModel();
 	ItemDisplayContext getDisplayContext();
 }

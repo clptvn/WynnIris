@@ -1,7 +1,8 @@
 package net.irisshaders.iris.vertices;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.ItemRenderPipelineVariant;
 import net.minecraft.client.renderer.rendertype.RenderType;
 
 import java.util.Set;
@@ -11,6 +12,7 @@ import java.util.Set;
  */
 public class ImmediateState {
 	public static final ThreadLocal<Boolean> skipExtension = ThreadLocal.withInitial(() -> false);
+	public static final ThreadLocal<Boolean> entityCutoutZOffset = ThreadLocal.withInitial(() -> false);
 	public static boolean isRenderingLevel = false;
 	public static boolean usingTessellation = false;
 	public static boolean renderWithExtendedVertexFormat = true;
@@ -82,7 +84,9 @@ public class ImmediateState {
 		// 26.3 draws the enchantment glint inline, so an enchanted VFX item goes through ITEM_TRANSLUCENT_GLINT
 		// (same vertex format as ITEM_TRANSLUCENT). ITEM_TRANSLUCENT_GLINT_SPECIAL (first-person special foil,
 		// wider ENTITY_GLINT_SPECIAL stride) is deliberately left out: the VFX program is compiled for ENTITY.
-		return pipeline == RenderPipelines.ITEM_TRANSLUCENT || pipeline == RenderPipelines.ITEM_TRANSLUCENT_GLINT;
+		// 26.4 builds item pipelines per parameters and caches them, so these match by identity like IrisPipelines does.
+		return pipeline == RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.TRANSLUCENT, null))
+			|| pipeline == RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.TRANSLUCENT_GLINT, null));
 	}
 
 	// Reset all capture state.

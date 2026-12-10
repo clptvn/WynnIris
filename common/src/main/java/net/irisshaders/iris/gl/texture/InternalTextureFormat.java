@@ -1,5 +1,7 @@
 package net.irisshaders.iris.gl.texture;
 
+import com.mojang.renderpearl.api.GpuFormat;
+import net.irisshaders.iris.backend.IrisGpuFormats;
 import net.irisshaders.iris.gl.GlVersion;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
@@ -92,7 +94,7 @@ public enum InternalTextureFormat {
 	private final PixelFormat expectedPixelFormat;
 	private final ShaderDataType shaderDataType;
 
-	InternalTextureFormat(int glFormat, GlVersion minimumGlVersion, PixelFormat expectedPixelFormat, ShaderDataType shaderDataType) {
+	private InternalTextureFormat(int glFormat, GlVersion minimumGlVersion, PixelFormat expectedPixelFormat, ShaderDataType shaderDataType) {
 		this.glFormat = glFormat;
 		this.minimumGlVersion = minimumGlVersion;
 		this.expectedPixelFormat = expectedPixelFormat;
@@ -105,6 +107,43 @@ public enum InternalTextureFormat {
 		} catch (IllegalArgumentException e) {
 			return Optional.empty();
 		}
+	}
+
+	public GpuFormat toGpuFormat() {
+		return switch (this) {
+			case RGBA -> GpuFormat.RGBA8_UNORM;
+			case RGB10_A2 -> GpuFormat.RGB10A2_UNORM;
+			case RGB10_A2UI -> GpuFormat.RGB10A2_UINT;
+			case R11F_G11F_B10F -> GpuFormat.RG11B10_FLOAT;
+			case RGB565 -> IrisGpuFormats.RGB565_UNORM;
+			case RGB5_A1 -> IrisGpuFormats.RGB5A1_UNORM;
+			case RGB9_E5 -> IrisGpuFormats.RGB9E5_FLOAT;
+			case RGBA4 -> IrisGpuFormats.RGBA4_UNORM;
+			case RGBA2, R3_G3_B2 ->
+				throw new UnsupportedOperationException("RenderPearl cannot represent shader-pack format " + this);
+			default -> {
+				String name = this.expectedPixelFormat == PixelFormat.RGB || this.expectedPixelFormat == PixelFormat.RGB_INTEGER ? this.name()
+					.replaceFirst("^RGB", "RGBA") : this.name();
+
+				if (name.endsWith("_SNORM")) {
+					yield GpuFormat.valueOf(name);
+				}
+
+				if (name.endsWith("UI")) {
+					yield GpuFormat.valueOf(name.substring(0, name.length() - 2) + "_UINT");
+				}
+
+				if (name.endsWith("I")) {
+					yield GpuFormat.valueOf(name.substring(0, name.length() - 1) + "_SINT");
+				}
+
+				if (name.endsWith("F")) {
+					yield GpuFormat.valueOf(name.substring(0, name.length() - 1) + "_FLOAT");
+				}
+
+				yield GpuFormat.valueOf(name + "_UNORM");
+			}
+		};
 	}
 
 	public int getGlFormat() {

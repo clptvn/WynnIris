@@ -1,42 +1,31 @@
 package net.irisshaders.iris.uniforms;
 
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
-import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.compat.dh.DHCompat;
-import net.irisshaders.iris.gl.state.FogMode;
-import net.irisshaders.iris.gl.uniform.FloatSupplier;
 import net.irisshaders.iris.gui.option.IrisVideoSettings;
-import net.irisshaders.iris.gl.state.StateUpdateNotifiers;
-import net.irisshaders.iris.gl.uniform.DynamicUniformHolder;
 import net.irisshaders.iris.gl.uniform.UniformHolder;
+import net.irisshaders.iris.gl.uniform.UniformType;
+import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
 import net.irisshaders.iris.layer.GbufferPrograms;
-import net.irisshaders.iris.mixin.GlStateManagerAccessor;
-import net.irisshaders.iris.mixin.statelisteners.BooleanStateAccessor;
 import net.irisshaders.iris.mixin.texture.TextureAtlasAccessor;
 import net.irisshaders.iris.mixinterface.LocalPlayerInterface;
-import net.irisshaders.iris.pbr.TextureInfoCache;
-import net.irisshaders.iris.pbr.TextureInfoCache.TextureInfo;
 import net.irisshaders.iris.pbr.TextureTracker;
 import net.irisshaders.iris.shaderpack.IdMap;
 import net.irisshaders.iris.shaderpack.properties.PackDirectives;
+import net.irisshaders.iris.uniforms.buffer.DrawUniforms;
 import net.irisshaders.iris.uniforms.transforms.SmoothedFloat;
 import net.irisshaders.iris.uniforms.transforms.SmoothedVec2f;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.ARGB;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -47,11 +36,7 @@ import org.joml.Vector3d;
 import org.joml.Vector4f;
 import org.joml.Vector4i;
 
-import static net.irisshaders.iris.gl.uniform.UniformUpdateFrequency.ONCE;
-import static net.irisshaders.iris.gl.uniform.UniformUpdateFrequency.PER_FRAME;
-import static net.irisshaders.iris.gl.uniform.UniformUpdateFrequency.PER_TICK;
-
-public final class CommonUniforms {
+public class CommonUniforms {
 	private static final Minecraft client = Minecraft.getInstance();
 	private static final Vector2i ZERO_VECTOR_2i = new Vector2i();
 	private static final Vector4i ZERO_VECTOR_4i = new Vector4i(0, 0, 0, 0);
@@ -61,118 +46,51 @@ public final class CommonUniforms {
 		GbufferPrograms.init();
 	}
 
-	private CommonUniforms() {
-		// no construction allowed
+	public static void addDrawUniforms(DrawUniforms uniforms) {
+		uniforms.drawUniform("atlasSize", UniformType.VEC2I);
+		uniforms.drawUniform("entityId", UniformType.INT);
+		uniforms.drawUniform("iris_currentAlphaTest", UniformType.FLOAT);
+		uniforms.drawUniform("alphaTestRef", UniformType.FLOAT);
+		uniforms.drawUniform("renderStage", UniformType.INT);
+		uniforms.drawUniform("gtextureId", UniformType.INT);
+		uniforms.drawUniform("gtextureSize", UniformType.VEC2I);
+		uniforms.drawUniform("blendFunc", UniformType.VEC4I);
 	}
 
-	// Needs to use a LocationalUniformHolder as we need it for the common uniforms
-	public static void addDynamicUniforms(DynamicUniformHolder uniforms, FogMode fogMode) {
-		ExternallyManagedUniforms.addExternallyManagedUniforms117(uniforms);
-		FogUniforms.addFogUniforms(uniforms, fogMode);
-		IrisInternalUniforms.addFogUniforms(uniforms, fogMode);
-
-		// This is a fallback for when entityId via attributes cannot be used. (lightning)
-		uniforms.uniform1i("entityId", CapturedRenderingState.INSTANCE::getCurrentRenderedEntity, StateUpdateNotifiers.fallbackEntityNotifier);
-
-		// Wynncraft glint brightness (user-configurable, 50-200%)
-		uniforms.uniform1f("iris_glintBrightness", (FloatSupplier) () -> IrisVideoSettings.glintBrightness / 100.0f, listener -> {});
-		// Wynncraft tint brightness (user-configurable, 0-150%)
-		uniforms.uniform1f("iris_tintBrightness", (FloatSupplier) () -> IrisVideoSettings.tintBrightness / 100.0f, listener -> {});
-		// Wynncraft emissive entity strength (user-configurable, 0-100%).
-		uniforms.uniform1f("iris_wynncraftEntityEmissivity", (FloatSupplier) () -> IrisVideoSettings.wynncraftEntityEmissivity / 100.0f, listener -> {});
-		// Wynncraft entity brightness boost — compensates for dark skybox scene tinting.
-		// Active when a dark skybox is detected (3,4,5,7), regardless of time of day or rain.
-		// (Unlike fog darkening, the boost is BRIGHTNESS COMPENSATION — needed most at night.)
-		// Scales with scene darkening slider and detection fade opacity.
-		// Disabled when player has night vision (if setting enabled).
-		uniforms.uniform1f("iris_wynncraftEntityBoost", (FloatSupplier) () -> {
-			// Check if a dark skybox is active
-			int skyId = net.irisshaders.iris.pipeline.IrisRenderingPipeline.displayedSkyboxId;
-			float fadeOpacity = net.irisshaders.iris.pipeline.IrisRenderingPipeline.skyboxFadeOpacity;
-			boolean isDark = (skyId == 3 || skyId == 4 || skyId == 5 || skyId == 7);
-			if (!isDark || fadeOpacity < 0.001f) {
-				return 1.0f;
-			}
-			// Skip boost when player has night vision (if setting enabled)
-			if (IrisVideoSettings.wynncraftNightVisionDisablesBoost && getNightVision() > 0.5f) {
-				return 1.0f;
-			}
-			float entityBrightness = IrisVideoSettings.wynncraftEntityBrightness / 100.0f;
-			if (entityBrightness <= 0.0f) {
-				return 1.0f;
-			}
-			// Base 50% boost, scaled by entity brightness, fade opacity, and scene darkening.
-			// Compensates for our fog darkening making entities hard to see.
-			// (No day/night curve — Wynncraft overrides MC time per-area.)
-			float sceneDarken = IrisVideoSettings.wynncraftSceneDarkening / 100.0f;
-			return 1.0f + 0.5f * entityBrightness * fadeOpacity * sceneDarken;
-		}, listener -> {});
-
-		// Wynncraft primary skybox ID — entities matching this ID are discarded (post-process renders them).
-		// 0 = no primary detected, all skybox entities render via GLSL projection (fallback).
-		uniforms.uniform1i("iris_wynncraftPrimarySkyboxId",
-			() -> net.irisshaders.iris.pipeline.IrisRenderingPipeline.displayedSkyboxId,
-			StateUpdateNotifiers.fallbackEntityNotifier);
-
-		// Wynncraft recent skybox ID — a primary that faded out or was switched away
-		// within the grace window. Domes with this id stay DISCARDED so the departed
-		// region's still-loaded skybox entity doesn't reappear as a floating
-		// procedural patch once the primary id resets to 0.
-		uniforms.uniform1i("iris_wynncraftRecentSkyboxId",
-			() -> System.currentTimeMillis() < net.irisshaders.iris.pipeline.IrisRenderingPipeline.recentSkyboxExpiryMs
-				? net.irisshaders.iris.pipeline.IrisRenderingPipeline.recentSkyboxId : 0,
-			StateUpdateNotifiers.fallbackEntityNotifier);
-
-		// TODO: OptiFine doesn't think that atlasSize is a "dynamic" uniform,
-		//       but we do. How will custom uniforms depending on atlasSize work?
-		//
-		// Note: on 1.17+ we don't need to reset this when textures are bound, since
-		// the shader will always be setup (and therefore uniforms will be re-uploaded)
-		// after the texture is changed and before rendering starts.
-		uniforms.uniform2i("atlasSize", () -> {
-			int glId = Iris.getPipelineManager().getPipeline().map(i -> i.getAlbedoTex()).orElse(0);
-			if (glId == 0) return ZERO_VECTOR_2i;
-
-			AbstractTexture texture = TextureTracker.INSTANCE.getTexture(glId);
-			if (texture instanceof TextureAtlas atlas) {
-				TextureAtlasAccessor atlasAccessor = (TextureAtlasAccessor) atlas;
-				return new Vector2i(atlasAccessor.callGetWidth(), atlasAccessor.callGetHeight());
-			}
-
-			return ZERO_VECTOR_2i;
-		}, listener -> {
-		});
-
-		uniforms.uniform1i("gtextureId", () -> GlStateManagerAccessor.getTEXTURES()[0].binding, StateUpdateNotifiers.bindTextureNotifier);
-		uniforms.uniform1i("textureReloadCount", CapturedRenderingState.INSTANCE::getTextureReloadCount, StateUpdateNotifiers.bindTextureNotifier);
-
-		uniforms.uniform2i("gtextureSize", () -> {
-			int glId = GlStateManagerAccessor.getTEXTURES()[0].binding;
-
-			TextureInfo info = TextureInfoCache.INSTANCE.getInfo(glId);
-			return new Vector2i(info.getWidth(), info.getHeight());
-
-		}, StateUpdateNotifiers.bindTextureNotifier);
-
-		uniforms.uniform4i("blendFunc", () -> {
-			GlStateManager.BlendState blend = GlStateManagerAccessor.getBLEND();
-
-			if (GlStateManagerAccessor.getBLEND_ENABLE()[0]) {
-				return new Vector4i(blend.srcRgb, blend.dstRgb, blend.srcAlpha, blend.dstAlpha);
-			} else {
-				return ZERO_VECTOR_4i;
-			}
-		}, StateUpdateNotifiers.blendFuncNotifier);
-
-		uniforms.uniform1i("renderStage", () -> GbufferPrograms.getCurrentPhase().ordinal(), StateUpdateNotifiers.phaseChangeNotifier);
+	public static void writeDrawUniforms(DrawUniforms uniforms) {
+		// Frame values come from FrameUniforms; only draw state is written here.
+		var texture = TextureTracker.INSTANCE.getBoundTexture();
+		var atlasSize = getAtlasSize();
+		var blend = CapturedRenderingState.INSTANCE.getBlendFunction();
+		float alphaTest = CapturedRenderingState.INSTANCE.getCurrentAlphaTest();
+		uniforms.set2i("atlasSize", atlasSize.x, atlasSize.y);
+		uniforms.set1i("entityId", CapturedRenderingState.INSTANCE.getCurrentRenderedEntity());
+		uniforms.set1f("iris_currentAlphaTest", alphaTest);
+		uniforms.set1f("alphaTestRef", alphaTest);
+		uniforms.set1i("renderStage", GbufferPrograms.getCurrentPhase().ordinal());
+		uniforms.set1i("gtextureId", TextureTracker.INSTANCE.identity(texture));
+		uniforms.set2i("gtextureSize", texture == null ? 0 : texture.getWidth(0), texture == null ? 0 : texture.getHeight(0));
+		uniforms.set4i("blendFunc", blend.x, blend.y, blend.z, blend.w);
 	}
 
-	public static void addCommonUniforms(DynamicUniformHolder uniforms, IdMap idMap, PackDirectives directives, FrameUpdateNotifier updateNotifier, FogMode fogMode) {
-		CommonUniforms.addNonDynamicUniforms(uniforms, idMap, directives, updateNotifier);
-		CommonUniforms.addDynamicUniforms(uniforms, fogMode);
+	private static Vector2i getAtlasSize() {
+		var texture = TextureTracker.INSTANCE.getBoundTexture();
+		if (texture != null && TextureTracker.INSTANCE.getTexture(texture) instanceof TextureAtlas atlas) {
+			TextureAtlasAccessor accessor = (TextureAtlasAccessor) atlas;
+			return new Vector2i(accessor.callGetWidth(), accessor.callGetHeight());
+		}
+		return ZERO_VECTOR_2i;
 	}
 
-	public static void addNonDynamicUniforms(UniformHolder uniforms, IdMap idMap, PackDirectives directives, FrameUpdateNotifier updateNotifier) {
+	public static void addPassUniforms(DrawUniforms uniforms) {
+		uniforms.drawUniform("fogMode", UniformType.INT);
+		uniforms.drawUniform("fogShape", UniformType.INT);
+		uniforms.uniform1i(UniformUpdateFrequency.ONCE, "fogMode", () -> 0);
+		uniforms.uniform1i(UniformUpdateFrequency.ONCE, "fogShape", () -> -1);
+	}
+
+	public static void addNonDynamicUniforms(UniformHolder uniforms, IdMap idMap, PackDirectives directives,
+		FrameUpdateNotifier updateNotifier) {
 		CameraUniforms.addCameraUniforms(uniforms, updateNotifier);
 		ViewportUniforms.addViewportUniforms(uniforms);
 		WorldTimeUniforms.addWorldTimeUniforms(uniforms);
@@ -184,57 +102,97 @@ public final class CommonUniforms {
 		MatrixUniforms.addMatrixUniforms(uniforms, directives);
 		IdMapUniforms.addIdMapUniforms(updateNotifier, uniforms, idMap, directives.isOldHandLight());
 		CommonUniforms.generalCommonUniforms(uniforms, updateNotifier, directives);
+		FogUniforms.addFrameUniforms(uniforms);
+		IrisInternalUniforms.addFrameUniforms(uniforms);
 		IrisInternalUniforms.addOtherUniforms(uniforms, updateNotifier, directives);
+		uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "textureReloadCount", CapturedRenderingState.INSTANCE::getTextureReloadCount);
+		addWynncraftUniforms(uniforms);
+	}
+
+	private static void addWynncraftUniforms(UniformHolder uniforms) {
+		// User-configurable brightness sliders (glint 50-200%, tint 25-150%, emissivity 0-100%).
+		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, "iris_glintBrightness", () -> IrisVideoSettings.glintBrightness / 100.0f)
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "iris_tintBrightness", () -> IrisVideoSettings.tintBrightness / 100.0f)
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "iris_wynncraftEntityEmissivity",
+				() -> IrisVideoSettings.wynncraftEntityEmissivity / 100.0f)
+			// Entity brightness boost that compensates for dark skybox scene tinting (skyboxes 3, 4, 5, 7).
+			// Scales with the entity brightness and scene darkening sliders and the skybox fade; off with
+			// night vision when that setting is on.
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "iris_wynncraftEntityBoost", () -> {
+				int skyId = net.irisshaders.iris.pipeline.IrisRenderingPipeline.displayedSkyboxId;
+				float fadeOpacity = net.irisshaders.iris.pipeline.IrisRenderingPipeline.skyboxFadeOpacity;
+				boolean isDark = (skyId == 3 || skyId == 4 || skyId == 5 || skyId == 7);
+				if (!isDark || fadeOpacity < 0.001f) {
+					return 1.0f;
+				}
+				if (IrisVideoSettings.wynncraftNightVisionDisablesBoost && getNightVision() > 0.5f) {
+					return 1.0f;
+				}
+				float entityBrightness = IrisVideoSettings.wynncraftEntityBrightness / 100.0f;
+				if (entityBrightness <= 0.0f) {
+					return 1.0f;
+				}
+				float sceneDarken = IrisVideoSettings.wynncraftSceneDarkening / 100.0f;
+				return 1.0f + 0.5f * entityBrightness * fadeOpacity * sceneDarken;
+			})
+			// Primary skybox id: skybox entities with this id are discarded because the post-process pass
+			// draws them. 0 means no primary, so every skybox entity uses the GLSL projection fallback.
+			.uniform1i(UniformUpdateFrequency.PER_FRAME, "iris_wynncraftPrimarySkyboxId",
+				() -> net.irisshaders.iris.pipeline.IrisRenderingPipeline.displayedSkyboxId)
+			// A primary that faded out or was switched away within the grace window stays discarded, so the
+			// departed region's still-loaded skybox entity doesn't reappear as a floating patch.
+			.uniform1i(UniformUpdateFrequency.PER_FRAME, "iris_wynncraftRecentSkyboxId",
+				() -> System.currentTimeMillis() < net.irisshaders.iris.pipeline.IrisRenderingPipeline.recentSkyboxExpiryMs
+					? net.irisshaders.iris.pipeline.IrisRenderingPipeline.recentSkyboxId : 0);
 	}
 
 	public static void generalCommonUniforms(UniformHolder uniforms, FrameUpdateNotifier updateNotifier, PackDirectives directives) {
 		ExternallyManagedUniforms.addExternallyManagedUniforms117(uniforms);
 
-		SmoothedVec2f eyeBrightnessSmooth = new SmoothedVec2f(directives.getEyeBrightnessHalfLife(), directives.getEyeBrightnessHalfLife(), CommonUniforms::getEyeBrightness, updateNotifier);
+		SmoothedVec2f eyeBrightnessSmooth = new SmoothedVec2f(directives.getEyeBrightnessHalfLife(), directives.getEyeBrightnessHalfLife(),
+			CommonUniforms::getEyeBrightness, updateNotifier);
 
-		uniforms
-			.uniform1b(PER_FRAME, "hideGUI", client.gui.hud::isHidden)
-			.uniform1b(PER_FRAME, "isRightHanded", () -> client.options.mainHand().get() == HumanoidArm.RIGHT)
-			.uniform1i(PER_FRAME, "isEyeInWater", CommonUniforms::isEyeInWater)
-			.uniform1f(PER_FRAME, "blindness", CommonUniforms::getBlindness)
-			.uniform1f(PER_FRAME, "darknessFactor", CommonUniforms::getDarknessFactor)
-			.uniform1f(PER_FRAME, "darknessLightFactor", CapturedRenderingState.INSTANCE::getDarknessLightFactor)
-			.uniform1f(PER_FRAME, "nightVision", CommonUniforms::getNightVision)
-			.uniform1b(PER_FRAME, "is_sneaking", CommonUniforms::isSneaking)
-			.uniform1b(PER_FRAME, "is_sprinting", CommonUniforms::isSprinting)
-			.uniform1b(PER_FRAME, "is_hurt", CommonUniforms::isHurt)
-			.uniform1b(PER_FRAME, "is_invisible", CommonUniforms::isInvisible)
-			.uniform1b(PER_FRAME, "is_burning", CommonUniforms::isBurning)
-			.uniform1b(PER_FRAME, "is_on_ground", CommonUniforms::isOnGround)
+		uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "hideGUI", client.gui.hud::isHidden)
+			.uniform1b(UniformUpdateFrequency.PER_FRAME, "isRightHanded", () -> client.options.mainHand().get() == HumanoidArm.RIGHT)
+			.uniform1i(UniformUpdateFrequency.PER_FRAME, "isEyeInWater", CommonUniforms::isEyeInWater)
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "blindness", CommonUniforms::getBlindness)
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "darknessFactor", CommonUniforms::getDarknessFactor)
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "darknessLightFactor", CapturedRenderingState.INSTANCE::getDarknessLightFactor)
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "nightVision", CommonUniforms::getNightVision)
+			.uniform1b(UniformUpdateFrequency.PER_FRAME, "is_sneaking", CommonUniforms::isSneaking)
+			.uniform1b(UniformUpdateFrequency.PER_FRAME, "is_sprinting", CommonUniforms::isSprinting)
+			.uniform1b(UniformUpdateFrequency.PER_FRAME, "is_hurt", CommonUniforms::isHurt)
+			.uniform1b(UniformUpdateFrequency.PER_FRAME, "is_invisible", CommonUniforms::isInvisible)
+			.uniform1b(UniformUpdateFrequency.PER_FRAME, "is_burning", CommonUniforms::isBurning)
+			.uniform1b(UniformUpdateFrequency.PER_FRAME, "is_on_ground", CommonUniforms::isOnGround)
 			// TODO: Do we need to clamp this to avoid fullbright breaking shaders? Or should shaders be able to detect
 			//       that the player is trying to turn on fullbright?
-			.uniform1f(PER_FRAME, "screenBrightness", () -> client.options.gamma().get())
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "screenBrightness", () -> client.options.gamma().get())
 			// just a dummy value for shaders where entityColor isn't supplied through a vertex attribute (and thus is
 			// not available) - suppresses warnings. See AttributeShaderTransformer for the actual entityColor code.
-			.uniform4f(ONCE, "entityColor", () -> new Vector4f(0, 0, 0, 0))
-			.uniform1i(ONCE, "blockEntityId", () -> -1)
-			.uniform1i(ONCE, "currentRenderedItemId", () -> -1)
-			.uniform1i(PER_FRAME, "anisotropicFiltering", () -> {
+			.uniform4f(UniformUpdateFrequency.ONCE, "entityColor", () -> new Vector4f(0, 0, 0, 0))
+			.uniform1i(UniformUpdateFrequency.ONCE, "blockEntityId", () -> -1)
+			.uniform1i(UniformUpdateFrequency.ONCE, "currentRenderedItemId", () -> -1)
+			.uniform1i(UniformUpdateFrequency.PER_FRAME, "anisotropicFiltering", () -> {
 				if (Minecraft.getInstance().options.textureFiltering().get() == TextureFilteringMethod.ANISOTROPIC) {
 					return Minecraft.getInstance().options.maxAnisotropyValue();
 				} else {
 					return 0;
 				}
-			})
-			.uniform1f(ONCE, "pi", () -> Math.PI)
-			.uniform1f(PER_TICK, "playerMood", CommonUniforms::getPlayerMood)
-			.uniform1f(PER_TICK, "constantMood", CommonUniforms::getConstantMood)
-			.uniform2i(PER_FRAME, "eyeBrightness", CommonUniforms::getEyeBrightness)
-			.uniform2i(PER_FRAME, "eyeBrightnessSmooth", () -> {
+			}).uniform1f(UniformUpdateFrequency.ONCE, "pi", () -> Math.PI)
+			.uniform1f(UniformUpdateFrequency.PER_TICK, "playerMood", CommonUniforms::getPlayerMood)
+			.uniform1f(UniformUpdateFrequency.PER_TICK, "constantMood", CommonUniforms::getConstantMood)
+			.uniform2i(UniformUpdateFrequency.PER_FRAME, "eyeBrightness", CommonUniforms::getEyeBrightness)
+			.uniform2i(UniformUpdateFrequency.PER_FRAME, "eyeBrightnessSmooth", () -> {
 				Vector2f smoothed = eyeBrightnessSmooth.get();
 				return new Vector2i((int) smoothed.x(), (int) smoothed.y());
-			})
-			.uniform1f(PER_TICK, "rainStrength", CommonUniforms::getRainStrength)
-			.uniform1f(PER_TICK, "wetness", new SmoothedFloat(directives.getWetnessHalfLife(), directives.getDrynessHalfLife(), CommonUniforms::getRainStrength, updateNotifier))
-			.uniform3d(PER_FRAME, "skyColor", CommonUniforms::getSkyColor)
-			.uniform1f(PER_FRAME, "dhFarPlane", DHCompat::getFarPlane)
-			.uniform1f(PER_FRAME, "dhNearPlane", DHCompat::getNearPlane)
-			.uniform1i(PER_FRAME, "dhRenderDistance", DHCompat::getRenderDistance);
+			}).uniform1f(UniformUpdateFrequency.PER_TICK, "rainStrength", CommonUniforms::getRainStrength)
+			.uniform1f(UniformUpdateFrequency.PER_TICK, "wetness",
+				new SmoothedFloat(directives.getWetnessHalfLife(), directives.getDrynessHalfLife(), CommonUniforms::getRainStrength,
+					updateNotifier)).uniform3d(UniformUpdateFrequency.PER_FRAME, "skyColor", CommonUniforms::getSkyColor)
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "dhFarPlane", DHCompat::getFarPlane)
+			.uniform1f(UniformUpdateFrequency.PER_FRAME, "dhNearPlane", DHCompat::getNearPlane)
+			.uniform1i(UniformUpdateFrequency.PER_FRAME, "dhRenderDistance", DHCompat::getRenderDistance);
 	}
 
 	private static boolean isOnGround() {
@@ -286,8 +244,8 @@ public final class CommonUniforms {
 			return ZERO_VECTOR_3d;
 		}
 
-		var skyColor = client.gameRenderer.mainCamera().attributeProbe().getValue(EnvironmentAttributes.SKY_COLOR,
-			CapturedRenderingState.INSTANCE.getTickDelta());
+		var skyColor = client.gameRenderer.mainCamera().attributeProbe()
+			.getValue(EnvironmentAttributes.SKY_COLOR, CapturedRenderingState.INSTANCE.getTickDelta());
 
 		double r = skyColor.x();
 		double g = skyColor.y();
@@ -365,8 +323,7 @@ public final class CommonUniforms {
 		}
 
 		// Note: Ensure this is in the range of 0 to 1 - some custom servers send out of range values.
-		return Math.clamp(0.0F, 1.0F,
-			client.level.getRainLevel(CapturedRenderingState.INSTANCE.getTickDelta()));
+		return Math.clamp(0.0F, 1.0F, client.level.getRainLevel(CapturedRenderingState.INSTANCE.getTickDelta()));
 	}
 
 	private static Vector2i getEyeBrightness() {
@@ -397,8 +354,7 @@ public final class CommonUniforms {
 				// like Origins.
 				//
 				// See: https://github.com/apace100/apoli/blob/320b0ef547fbbf703de7154f60909d30366f6500/src/main/java/io/github/apace100/apoli/mixin/GameRendererMixin.java#L153
-				float nightVisionStrength =
-					GameRenderer.nightVisionScale(livingEntity, CapturedRenderingState.INSTANCE.getTickDelta());
+				float nightVisionStrength = GameRenderer.nightVisionScale(livingEntity, CapturedRenderingState.INSTANCE.getTickDelta());
 
 				if (nightVisionStrength > 0) {
 					// Just protecting against potential weird mod behavior
@@ -434,7 +390,7 @@ public final class CommonUniforms {
 		// I'm not sure what the best way to deal with this is, but the current approach seems to be an acceptable one -
 		// after all, disabling the overlay results in the intended effect of it not really looking like you're
 		// underwater on most shaderpacks. For now, I will leave this as-is, but it is something to keep in mind.
-		FogType submersionType = client.gameRenderer.mainCamera().getFluidInCamera();
+		FogType submersionType = client.gameRenderer.mainCamera().getFogType();
 		boolean isSpectator = client.player != null && client.player.isSpectator();
 		if (submersionType == FogType.WATER) {
 			return 1;

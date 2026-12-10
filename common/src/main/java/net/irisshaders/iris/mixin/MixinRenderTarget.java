@@ -1,20 +1,16 @@
 package net.irisshaders.iris.mixin;
 
-import com.mojang.renderpearl.backend.opengl.FrameBufferAttachment;
-import com.mojang.renderpearl.backend.opengl.GlConst;
-import com.mojang.renderpearl.backend.opengl.GlDevice;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
-import net.irisshaders.iris.gl.GLDebug;
+import com.mojang.renderpearl.backend.opengl.FrameBufferAttachment;
+import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.gl.IrisRenderSystem;
 import net.irisshaders.iris.mixinterface.RenderTargetInterface;
+import net.irisshaders.iris.pipeline.GraphicsBackend;
 import net.irisshaders.iris.targets.Blaze3dRenderTargetExt;
+import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL43C;
-import org.spongepowered.asm.mixin.Final;
+import org.lwjgl.opengl.GL30C;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -59,11 +55,26 @@ public class MixinRenderTarget implements Blaze3dRenderTargetExt, RenderTargetIn
 
 	@Override
 	public void iris$bindFramebuffer() {
-		GlStateManager._glBindFramebuffer(GlConst.GL_FRAMEBUFFER, iris$getFramebufferId());
+		if (GraphicsBackend.isOpenGL()) {
+			var device = IrisRenderSystem.getGlDevice();
+			var fbo = device.frameBufferCache().getFbo(device.directStateAccess(), List.of((FrameBufferAttachment) this.colorTexture),
+				(FrameBufferAttachment) this.depthTexture);
+			device.stateManager()._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, fbo);
+		}
+		var pipeline = Iris.getPipelineManager().getPipelineNullable();
+
+		if (pipeline != null) {
+			pipeline.setIsMainBound((Object) this == Minecraft.getInstance().gameRenderer.mainRenderTarget());
+		}
 	}
 
 	@Override
 	public int iris$getFramebufferId() {
-		return IrisRenderSystem.getGlDevice().frameBufferCache().getFbo(IrisRenderSystem.getGlDevice().directStateAccess(), List.of((FrameBufferAttachment) this.colorTexture), (FrameBufferAttachment) this.depthTexture);
+		if (!GraphicsBackend.isOpenGL()) {
+			return -1;
+		}
+		var device = IrisRenderSystem.getGlDevice();
+		return device.frameBufferCache().getFbo(device.directStateAccess(), List.of((FrameBufferAttachment) this.colorTexture),
+			(FrameBufferAttachment) this.depthTexture);
 	}
 }

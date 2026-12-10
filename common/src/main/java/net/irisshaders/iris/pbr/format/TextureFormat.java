@@ -2,7 +2,7 @@ package net.irisshaders.iris.pbr.format;
 
 import net.irisshaders.iris.pbr.mipmap.CustomMipmapGenerator;
 import net.irisshaders.iris.pbr.texture.PBRType;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -12,8 +12,7 @@ import java.util.Locale;
 public interface TextureFormat {
 	String name();
 
-	@Nullable
-	String version();
+	@Nullable String version();
 
 	default List<String> getDefines() {
 		List<String> defines = new ArrayList<>();
@@ -42,14 +41,13 @@ public interface TextureFormat {
 	 */
 	boolean canInterpolateValues(PBRType pbrType);
 
-	default void setupTextureParameters(PBRType pbrType, AbstractTexture texture) {
+	default void setupTextureParameters(PBRType pbrType, TextureHandle texture) {
 		if (!canInterpolateValues(pbrType)) {
-			texture.getTexture().iris$markMipmapNonLinear();
+			texture.textureView().texture().iris$markMipmapNonLinear();
 		}
 	}
 
-	@Nullable
-	CustomMipmapGenerator getMipmapGenerator(PBRType pbrType);
+	@Nullable CustomMipmapGenerator getMipmapGenerator(PBRType pbrType);
 
 	interface Factory {
 		TextureFormat createFormat(String name, @Nullable String version);

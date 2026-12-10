@@ -1,7 +1,6 @@
 package net.irisshaders.iris.gl.shader;
 
 import com.google.common.collect.ImmutableList;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.compat.dh.DHCompat;
@@ -11,12 +10,13 @@ import net.irisshaders.iris.helpers.StringPair;
 import net.irisshaders.iris.pathways.HandRenderer;
 import net.irisshaders.iris.pbr.format.TextureFormat;
 import net.irisshaders.iris.pbr.format.TextureFormatLoader;
+import net.irisshaders.iris.pipeline.GraphicsBackend;
 import net.irisshaders.iris.pipeline.WorldRenderingPhase;
 import net.irisshaders.iris.platform.IrisPlatformHelpers;
-import net.minecraft.util.Util;
+import net.irisshaders.iris.vulkan.VulkanShaderExtensions;
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.Util;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 
@@ -49,8 +49,20 @@ public class StandardMacros {
 		define(standardDefines, "MC_VERSION", getMcVersion());
 		define(standardDefines, "MC_MIPMAP_LEVEL", String.valueOf(Minecraft.getInstance().options.mipmapLevels().get()));
 		define(standardDefines, "IRIS_VERSION", getFormattedIrisVersion());
-		define(standardDefines, "MC_GL_VERSION", getGlVersion(GL20C.GL_VERSION));
-		define(standardDefines, "MC_GLSL_VERSION", getGlVersion(GL20C.GL_SHADING_LANGUAGE_VERSION));
+		if (GraphicsBackend.isOpenGL()) {
+			define(standardDefines, "MC_GL_VERSION", getGlVersion(GL20C.GL_VERSION));
+			define(standardDefines, "MC_GLSL_VERSION", getGlVersion(GL20C.GL_SHADING_LANGUAGE_VERSION));
+			for (String extension : getGlExtensions()) {
+				define(standardDefines, extension);
+			}
+		} else {
+			define(standardDefines, "MC_GL_VERSION", "0");
+			define(standardDefines, "MC_GLSL_VERSION", "450");
+			define(standardDefines, "IRIS_VULKAN");
+			for (String extension : VulkanShaderExtensions.EXTENSIONS) {
+				define(standardDefines, "MC_" + extension);
+			}
+		}
 		define(standardDefines, getOsString());
 		define(standardDefines, getVendor());
 		define(standardDefines, getRenderer());
@@ -95,10 +107,6 @@ public class StandardMacros {
 		define(standardDefines, "DH_BLOCK_GRASS", String.valueOf(13));
 		define(standardDefines, "DH_BLOCK_AIR", String.valueOf(14));
 		define(standardDefines, "DH_BLOCK_ILLUMINATED", String.valueOf(15));
-
-		for (String glExtension : getGlExtensions()) {
-			define(standardDefines, glExtension);
-		}
 
 		define(standardDefines, "MC_NORMAL_MAP");
 		define(standardDefines, "MC_SPECULAR_MAP");
@@ -205,7 +213,7 @@ public class StandardMacros {
 	 * @see <a href="https://github.com/sp614x/optifine/blob/9c6a5b5326558ccc57c6490b66b3be3b2dc8cbef/OptiFineDoc/doc/shaders.txt#L705-L707">Optifine Doc for GLSL Version</a>
 	 */
 	public static String getGlVersion(int name) {
-		String info = GlStateManager._getString(name);
+		String info = GL20C.glGetString(name);
 
 		Matcher matcher = SEMVER_PATTERN.matcher(Objects.requireNonNull(info));
 
@@ -253,7 +261,7 @@ public class StandardMacros {
 	 */
 	public static String getOsString() {
 		return switch (Util.getPlatform()) {
-			case OSX -> "MC_OS_MAC";
+			case OSX -> "MC_OS_MAC_VK";
 			case LINUX -> "MC_OS_LINUX";
 			case WINDOWS ->
 				"MC_OS_WINDOWS"; // Note: Optifine doesn't have a macro for Solaris. https://github.com/sp614x/optifine/blob/9c6a5b5326558ccc57c6490b66b3be3b2dc8cbef/OptiFineDoc/doc/shaders.txt#L709-L714
@@ -317,16 +325,10 @@ public class StandardMacros {
 		return "MC_GL_RENDERER_OTHER";
 	}
 
-	/**
-	 * Returns the list of currently enabled GL extensions
-	 * This is done by calling {@link GL11#glGetString} with the arg {@link GL11#GL_EXTENSIONS}
-	 *
-	 * @return set of activated extensions prefixed with "MC_"
-	 * @see <a href="https://github.com/sp614x/optifine/blob/9c6a5b5326558ccc57c6490b66b3be3b2dc8cbef/OptiFineDoc/doc/shaders.txt#L735-L738">Optifine Doc</a>
-	 */
+
 	public static Set<String> getGlExtensions() {
 		// In OpenGL Core, we must use a new way of retrieving extensions.
-		int numExtensions = GlStateManager._getInteger(GL30C.GL_NUM_EXTENSIONS);
+		int numExtensions = GL30C.glGetInteger(GL30C.GL_NUM_EXTENSIONS);
 
 		String[] extensions = new String[numExtensions];
 

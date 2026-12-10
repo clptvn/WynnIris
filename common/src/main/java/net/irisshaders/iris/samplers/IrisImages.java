@@ -1,44 +1,32 @@
 package net.irisshaders.iris.samplers;
 
 import com.google.common.collect.ImmutableSet;
-import net.irisshaders.iris.gl.image.GlImage;
 import net.irisshaders.iris.gl.image.ImageHolder;
-import net.irisshaders.iris.gl.texture.InternalTextureFormat;
 import net.irisshaders.iris.shadows.ShadowRenderTargets;
+import net.irisshaders.iris.targets.CustomImage;
 import net.irisshaders.iris.targets.RenderTarget;
 import net.irisshaders.iris.targets.RenderTargets;
 
 import java.util.Set;
-import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 public class IrisImages {
-	public static void addRenderTargetImages(ImageHolder images, Supplier<ImmutableSet<Integer>> flipped,
-											 RenderTargets renderTargets) {
+	public static void addRenderTargetImages(ImageHolder images, Supplier<ImmutableSet<Integer>> flipped, RenderTargets renderTargets) {
 		for (int i = 0; i < renderTargets.getRenderTargetCount(); i++) {
 			final int index = i;
 
 			final String name = "colorimg" + i;
 
-			if (!images.hasImage(name)) continue;
+			if (!images.hasImage(name)) {
+				continue;
+			}
 
 			renderTargets.createIfUnsure(index);
+			RenderTarget target = renderTargets.getOrCreate(index);
+			target.enableStorage();
 
 			// Note: image bindings *are* impacted by buffer flips.
-			IntSupplier textureID = () -> {
-				ImmutableSet<Integer> flippedBuffers = flipped.get();
-				RenderTarget target = renderTargets.getOrCreate(index);
-
-				if (flippedBuffers.contains(index)) {
-					return target.getAltTexture();
-				} else {
-					return target.getMainTexture();
-				}
-			};
-
-			final InternalTextureFormat internalFormat = renderTargets.getOrCreate(i).getInternalFormat();
-
-			images.addTextureImage(textureID, internalFormat, name);
+			images.addRenderTargetImage(target, () -> flipped.get().contains(index), name);
 		}
 	}
 
@@ -66,19 +54,18 @@ public class IrisImages {
 		for (int i = 0; i < shadowRenderTargets.getNumColorTextures(); i++) {
 			final int index = i;
 
-			IntSupplier textureID;
-			if (flipped == null) {
-				textureID = () -> shadowRenderTargets.getColorTextureId(index);
-			} else {
-				textureID = () -> flipped.contains(index) ? shadowRenderTargets.getOrCreate(index).getAltTexture() : shadowRenderTargets.getOrCreate(index).getMainTexture();
+			if (!images.hasImage("shadowcolorimg" + i)) {
+				continue;
 			}
-			InternalTextureFormat format = shadowRenderTargets.getColorTextureFormat(index);
 
-			images.addTextureImage(textureID, format, "shadowcolorimg" + i);
+			RenderTarget target = shadowRenderTargets.getOrCreate(index);
+			target.enableStorage();
+			images.addRenderTargetImage(target, () -> flipped == null ? shadowRenderTargets.isFlipped(index) : flipped.contains(index),
+				"shadowcolorimg" + i);
 		}
 	}
 
-	public static void addCustomImages(ImageHolder images, Set<GlImage> customImages) {
-		customImages.forEach(image -> images.addTextureImage(image::getId, image.getInternalFormat(), image.getName()));
+	public static void addCustomImages(ImageHolder images, Set<CustomImage> customImages) {
+		customImages.forEach(image -> images.addImage(image::image, image.getInternalFormat(), image.getName()));
 	}
 }

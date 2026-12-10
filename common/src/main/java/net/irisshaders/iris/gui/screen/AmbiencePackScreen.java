@@ -137,11 +137,14 @@ public class AmbiencePackScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+		int mouseX = guiGraphics.mouseX();
+		int mouseY = guiGraphics.mouseY();
+		float delta = guiGraphics.deltaTracker().getGameTimeDeltaPartialTick(false);
 		notifier.onNewFrame();
 		backgroundInit = 1.0f;
 
-		super.extractRenderState(guiGraphics, mouseX, mouseY, delta);
+		super.extractRenderState(guiGraphics);
 
 		drawCenteredTruncated(guiGraphics, this.title, 8, 0xFFFFFFFF);
 		if (status != null && !status.getString().isBlank()) {
@@ -695,9 +698,12 @@ public class AmbiencePackScreen extends Screen {
 		}
 
 		@Override
-		protected void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float delta) {
-			GuiUtil.drawButton(guiGraphics, this.getX(), this.getY(), this.getWidth(), this.getHeight(), this.isHoveredOrFocused(), !this.isActive());
-			GuiUtil.Icon renderedIcon = this.isHoveredOrFocused() && this.isActive() ? hoveredIcon : icon;
+		protected void extractContents(GuiGraphicsExtractor guiGraphics) {
+			int mouseX = guiGraphics.mouseX();
+			int mouseY = guiGraphics.mouseY();
+			float delta = guiGraphics.deltaTracker().getGameTimeDeltaPartialTick(false);
+			GuiUtil.drawButton(guiGraphics, this.getX(), this.getY(), this.getWidth(), this.getHeight(), (this.isHovered() || this.isFocused()), !this.isActive());
+			GuiUtil.Icon renderedIcon = (this.isHovered() || this.isFocused()) && this.isActive() ? hoveredIcon : icon;
 			int iconX = this.getX() + (this.getWidth() - renderedIcon.getWidth()) / 2;
 			int iconY = this.getY() + (this.getHeight() - renderedIcon.getHeight()) / 2;
 			renderedIcon.draw(guiGraphics, iconX, iconY);

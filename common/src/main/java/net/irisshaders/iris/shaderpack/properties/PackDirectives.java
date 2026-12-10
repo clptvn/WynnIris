@@ -1,6 +1,8 @@
 package net.irisshaders.iris.shaderpack.properties;
 
-import com.google.common.collect.ImmutableMap;
+import it.unimi.dsi.fastutil.ints.Int2BooleanLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2BooleanMap;
+import it.unimi.dsi.fastutil.ints.Int2BooleanMaps;
 import it.unimi.dsi.fastutil.objects.Object2BooleanMap;
 import it.unimi.dsi.fastutil.objects.Object2BooleanMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
@@ -271,27 +273,23 @@ public class PackDirectives {
 		directives.acceptConstIntDirective("noiseTextureResolution",
 			noiseTextureResolution -> this.noiseTextureResolution = noiseTextureResolution);
 
-		directives.acceptConstFloatDirective("sunPathRotation",
-			sunPathRotation -> this.sunPathRotation = sunPathRotation);
+		directives.acceptConstFloatDirective("sunPathRotation", sunPathRotation -> this.sunPathRotation = sunPathRotation);
 
 		directives.acceptConstFloatDirective("ambientOcclusionLevel",
 			ambientOcclusionLevel -> this.ambientOcclusionLevel = clamp(ambientOcclusionLevel, 0.0f, 1.0f));
 
-		directives.acceptConstFloatDirective("wetnessHalflife",
-			wetnessHalfLife -> this.wetnessHalfLife = wetnessHalfLife);
+		directives.acceptConstFloatDirective("wetnessHalflife", wetnessHalfLife -> this.wetnessHalfLife = wetnessHalfLife);
 
-		directives.acceptConstFloatDirective("drynessHalflife",
-			wetnessHalfLife -> this.wetnessHalfLife = wetnessHalfLife);
+		directives.acceptConstFloatDirective("drynessHalflife", wetnessHalfLife -> this.wetnessHalfLife = wetnessHalfLife);
 
 		directives.acceptConstFloatDirective("eyeBrightnessHalflife",
 			eyeBrightnessHalfLife -> this.eyeBrightnessHalfLife = eyeBrightnessHalfLife);
 
-		directives.acceptConstFloatDirective("centerDepthHalflife",
-			centerDepthHalfLife -> this.centerDepthHalfLife = centerDepthHalfLife);
+		directives.acceptConstFloatDirective("centerDepthHalflife", centerDepthHalfLife -> this.centerDepthHalfLife = centerDepthHalfLife);
 	}
 
-	public ImmutableMap<Integer, Boolean> getExplicitFlips(String pass) {
-		ImmutableMap.Builder<Integer, Boolean> explicitFlips = ImmutableMap.builder();
+	public Int2BooleanMap getExplicitFlips(String pass) {
+		Int2BooleanMap explicitFlips = new Int2BooleanLinkedOpenHashMap();
 
 		Object2BooleanMap<String> explicitFlipsStr = this.explicitFlips.get(pass);
 
@@ -313,14 +311,16 @@ public class PackDirectives {
 			}
 
 			if (index != -1) {
+				if (explicitFlips.containsKey(index)) {
+					throw new IllegalArgumentException("Multiple flip directives for buffer " + index + " in pass " + pass);
+				}
 				explicitFlips.put(index, shouldFlip);
 			} else {
-				Iris.logger.warn("Unknown buffer with ID " + buffer + " specified in flip directive for pass "
-					+ pass);
+				Iris.logger.warn("Unknown buffer with ID " + buffer + " specified in flip directive for pass " + pass);
 			}
 		});
 
-		return explicitFlips.build();
+		return Int2BooleanMaps.unmodifiable(explicitFlips);
 	}
 
 	public Vector2i getTextureScaleOverride(int index, int dimensionX, int dimensionY) {

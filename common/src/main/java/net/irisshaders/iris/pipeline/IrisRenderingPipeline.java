@@ -2,21 +2,17 @@ package net.irisshaders.iris.pipeline;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
-import com.mojang.renderpearl.backend.opengl.GlConst;
-import com.mojang.renderpearl.backend.opengl.GlProgram;
-import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.ambience.AmbienceRenderTargetPool;
 import net.irisshaders.iris.ambience.AmbienceSwitchTiming;
-import net.irisshaders.iris.vertices.ImmediateState;
 import net.irisshaders.iris.compat.dh.DHCompat;
 import net.irisshaders.iris.features.FeatureFlags;
 import net.irisshaders.iris.gl.GLDebug;
@@ -25,58 +21,54 @@ import net.irisshaders.iris.gl.blending.AlphaTest;
 import net.irisshaders.iris.gl.blending.BlendMode;
 import net.irisshaders.iris.gl.blending.BlendModeFunction;
 import net.irisshaders.iris.gl.blending.BlendModeOverride;
+import net.irisshaders.iris.gui.option.WynncraftDebugLog;
+import net.irisshaders.iris.pathways.WynncraftBiomeFogRenderer;
+import net.irisshaders.iris.pathways.WynncraftSkyboxRenderer;
+import net.irisshaders.iris.pathways.WynncraftTransitionRenderer;
+import net.irisshaders.iris.uniforms.CameraUniforms;
+import net.irisshaders.iris.uniforms.MatrixUniforms;
+import net.irisshaders.iris.vertices.ImmediateState;
 import net.irisshaders.iris.gl.buffer.ShaderStorageBufferHolder;
-import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
-import net.irisshaders.iris.gl.image.GlImage;
-import net.irisshaders.iris.gl.image.ImageClearPass;
 import net.irisshaders.iris.gl.image.ImageHolder;
-import net.irisshaders.iris.gl.program.ComputeProgram;
-import net.irisshaders.iris.gl.program.ProgramBuilder;
-import net.irisshaders.iris.gl.program.ProgramImages;
-import net.irisshaders.iris.gl.program.ProgramSamplers;
 import net.irisshaders.iris.gl.sampler.GlSampler;
 import net.irisshaders.iris.gl.sampler.SamplerHolder;
-import net.irisshaders.iris.gl.sampler.SamplerLimits;
 import net.irisshaders.iris.gl.shader.ShaderCompileException;
 import net.irisshaders.iris.gl.state.FogMode;
 import net.irisshaders.iris.gl.state.ShaderAttributeInputs;
 import net.irisshaders.iris.gl.texture.DepthBufferFormat;
 import net.irisshaders.iris.gl.texture.TextureType;
 import net.irisshaders.iris.gui.option.IrisVideoSettings;
-import net.irisshaders.iris.gui.option.WynncraftDebugLog;
 import net.irisshaders.iris.helpers.FakeChainedJsonException;
 import net.irisshaders.iris.helpers.OptionalBoolean;
 import net.irisshaders.iris.helpers.Tri;
 import net.irisshaders.iris.layer.GbufferPrograms;
 import net.irisshaders.iris.mixin.LevelRendererAccessor;
-import net.irisshaders.iris.mixinterface.RenderTargetInterface;
 import net.irisshaders.iris.pathways.CenterDepthSampler;
-import net.irisshaders.iris.pathways.FullScreenQuadRenderer;
 import net.irisshaders.iris.pathways.HorizonRenderer;
-import net.irisshaders.iris.pathways.WynncraftBiomeFogRenderer;
-import net.irisshaders.iris.pathways.WynncraftSkyboxRenderer;
-import net.irisshaders.iris.pathways.WynncraftTransitionRenderer;
 import net.irisshaders.iris.pathways.colorspace.ColorSpace;
 import net.irisshaders.iris.pathways.colorspace.ColorSpaceConverter;
 import net.irisshaders.iris.pathways.colorspace.ColorSpaceFragmentConverter;
+import net.irisshaders.iris.pbr.TextureTracker;
 import net.irisshaders.iris.pbr.format.TextureFormat;
 import net.irisshaders.iris.pbr.format.TextureFormatLoader;
 import net.irisshaders.iris.pbr.texture.PBRTextureHolder;
 import net.irisshaders.iris.pbr.texture.PBRTextureManager;
 import net.irisshaders.iris.pbr.texture.PBRType;
+import net.irisshaders.iris.pipeline.programs.ComputeProgram;
 import net.irisshaders.iris.pipeline.programs.ExtendedShader;
 import net.irisshaders.iris.pipeline.programs.ShaderCreator;
 import net.irisshaders.iris.pipeline.programs.ShaderKey;
 import net.irisshaders.iris.pipeline.programs.ShaderLoadingMap;
 import net.irisshaders.iris.pipeline.programs.ShaderMap;
-import net.irisshaders.iris.pipeline.programs.ShaderOverrides;
 import net.irisshaders.iris.pipeline.programs.ShaderSupplier;
 import net.irisshaders.iris.pipeline.transform.Patch;
-import net.irisshaders.iris.pipeline.transform.PatchShaderType;
 import net.irisshaders.iris.pipeline.transform.ShaderPrinter;
 import net.irisshaders.iris.pipeline.transform.TransformPatcher;
+import net.irisshaders.iris.samplers.CustomTextureSamplerInterceptor;
 import net.irisshaders.iris.samplers.IrisImages;
 import net.irisshaders.iris.samplers.IrisSamplers;
+import net.irisshaders.iris.samplers.PackSamplers;
+import net.irisshaders.iris.samplers.ProgramSamplers;
 import net.irisshaders.iris.shaderpack.FilledIndirectPointer;
 import net.irisshaders.iris.shaderpack.ImageInformation;
 import net.irisshaders.iris.shaderpack.ShaderPack;
@@ -101,13 +93,18 @@ import net.irisshaders.iris.targets.Blaze3dRenderTargetExt;
 import net.irisshaders.iris.targets.BufferFlipper;
 import net.irisshaders.iris.targets.ClearPass;
 import net.irisshaders.iris.targets.ClearPassCreator;
+import net.irisshaders.iris.targets.CustomImage;
+import net.irisshaders.iris.targets.RenderFramebuffer;
+import net.irisshaders.iris.targets.RenderTargetMipmapState;
 import net.irisshaders.iris.targets.RenderTargets;
+import net.irisshaders.iris.targets.WorldRenderTargets;
 import net.irisshaders.iris.targets.backed.NativeImageBackedSingleColorTexture;
-import net.irisshaders.iris.uniforms.CameraUniforms;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
 import net.irisshaders.iris.uniforms.CommonUniforms;
 import net.irisshaders.iris.uniforms.FrameUpdateNotifier;
-import net.irisshaders.iris.uniforms.MatrixUniforms;
+import net.irisshaders.iris.uniforms.VanillaUniforms;
+import net.irisshaders.iris.uniforms.buffer.FrameUniforms;
+import net.irisshaders.iris.uniforms.builtin.BuiltinReplacementUniforms;
 import net.irisshaders.iris.uniforms.custom.CustomUniforms;
 import net.irisshaders.iris.vertices.sodium.terrain.FormatAnalyzer;
 import net.minecraft.client.Camera;
@@ -115,28 +112,27 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.client.gui.components.debug.DebugScreenDisplayer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.world.level.dimension.DimensionType;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 import org.joml.Vector4f;
-import org.lwjgl.opengl.*;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
-import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRenderingPipeline {
+	// Photon has no gbuffers_entities_translucent, so Wynncraft translucency-signal items fall back to a
+	// synthesized program that writes premultiplied color into Photon's translucent overlay (colortex13).
 	private static final int WYNNCRAFT_PHOTON_VFX_TRANSLUCENT_BUFFER = 13;
 	private static final int PHOTON_CLOUD_HISTORY_TARGET = 11;
 	private static final int PHOTON_CLOUD_DATA_TARGET = 12;
@@ -150,63 +146,89 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		BlendModeFunction.ONE.getGlId(),
 		BlendModeFunction.ONE_MINUS_SRC_ALPHA.getGlId()));
 
+	private static final float[][] SKYBOX_FOG_COLORS = {
+		null,                          // 0: unused
+		null,                          // 1: Memory Mist (light, no darkening)
+		null,                          // 2: Memory Fog (light, no darkening)
+		{0.05f, 0.05f, 0.05f},        // 3: Stormy (near-black)
+		{0.10f, 0.02f, 0.02f},        // 4: War Surface (dark red)
+		{0.05f, 0.05f, 0.05f},        // 5: War Heights (near-black)
+		null,                          // 6: Light (bright, no darkening)
+		{0.08f, 0.02f, 0.02f},        // 7: Red Lightning (dark red)
+	};
+	private static final long RECENT_SKYBOX_GRACE_MS = 10_000;
+	// A new skybox id must be detected this many frames in a row before the display switches.
+	private static final int SKYBOX_SWITCH_FRAMES = 3;
+
+	// Skybox state, read by CommonUniforms (iris_wynncraftPrimarySkyboxId and friends) and MixinFogRenderer.
+	public static int displayedSkyboxId = 0;
+	// A skybox id that just faded out or was switched away. Its domes stay discarded and can't re-trigger
+	// detection until the grace expires, so a still-loaded dome entity doesn't pop back as a floating patch.
+	public static int recentSkyboxId = 0;
+	public static long recentSkyboxExpiryMs = 0;
+	public static float skyboxFadeOpacity = 0.0f;
+	// Fog color override for dark skyboxes, blended into vanilla fog by MixinFogRenderer.
+	public static float[] skyboxFogColor = null;
+	public static float skyboxFogBlendFactor = 0.0f;
+	// Mist Woods close fog, set by MixinFogRenderer while the camera is in mushroom_fields.
+	public static volatile boolean biomeFogActive = false;
+	public static volatile float biomeFogStart = 0.0f;
+	public static volatile float biomeFogEnd = 0.0f;
+
+	// Ambience switches show the previous frame for a frame while the new profile's history settles.
+	private static int ambiencePresentationMaskFrames;
+	@Nullable
+	private static GpuTexture ambiencePreviousFrame;
+	private static boolean ambiencePreviousFrameReady;
+
 	@Nullable
 	private final AmbienceRenderTargetPool ambiencePool;
 	@Nullable
 	private final AmbienceRenderTargetPool.Allocation ambiencePoolAllocation;
 	private final List<AmbienceRenderTargetPool.ResourceRef> ambienceCustomImageRefs = new ArrayList<>();
+	private final boolean wynncraftPhotonShaderPack;
+	private final boolean wynncraftFallbackVfxTranslucency;
+	private final WynncraftBiomeFogRenderer wynncraftBiomeFogRenderer;
+	private final WynncraftSkyboxRenderer wynncraftSkyboxRenderer;
+	private final WynncraftTransitionRenderer wynncraftTransitionRenderer;
+	private boolean runSetupComputesOnNextFrame;
+	private int ambiencePhotonCloudHistoryReseedFrames;
+	private long lastSkyboxFrameMs = 0;
+	private int candidateSkyboxId = 0;
+	private int candidateFrameCount = 0;
+	private float biomeFogOpacity = 0.0f;
 	private final RenderTargets renderTargets;
+	private final PackSamplers packSamplers;
 	private final ShaderMap shaderMap;
+	private int pipelineVersion = -1;
+	private final WorldRenderTargets worldTargets;
 	private final CustomUniforms customUniforms;
+	private final FrameUniforms frameUniforms;
 	private final ShadowCompositeRenderer shadowCompositeRenderer;
 	private final Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> customTextureMap;
 	private final ComputeProgram[] setup;
 	private final boolean separateHardwareSamplers;
 	private final ProgramFallbackResolver resolver;
-	private final boolean wynncraftPhotonShaderPack;
-	private final boolean wynncraftFallbackVfxTranslucency;
 	private final Supplier<ShadowRenderTargets> shadowTargetsSupplier;
-	private final Set<GlProgram> loadedShaders;
-	private final List<GbufferFramebufferBinding> gbufferFramebuffers = new ArrayList<>();
-	// Distant Horizons framebuffers are tracked separately from gbufferFramebuffers: they need their
-	// pooled color attachments refreshed on resize, but must NOT have Minecraft's depth re-attached
-	// (DH owns its depth). See refreshPooledFramebufferAttachments / RenderTargets.refreshDHFramebuffer.
-	private final List<GbufferFramebufferBinding> dhFramebuffers = new ArrayList<>();
+	private final Set<ExtendedShader> loadedShaders;
 	private final CompositeRenderer beginRenderer;
 	private final CompositeRenderer prepareRenderer;
 	private final CompositeRenderer deferredRenderer;
-	/**
-	 * Optional: when the active pack integrates with Voxy and declares aux
-	 * translucent colortex targets, this pass clears those targets at entity
-	 * pixels before deferred compositing, preventing Voxy LOD water from
-	 * bleeding through entities. Null if Voxy is absent or not applicable.
-	 */
-	private final net.irisshaders.iris.pathways.VoxyEntityDepthClearPass voxyEntityDepthClear;
-
-	/**
-	 * Voxy LOD depth texture access for the Wynncraft skybox sky classifier.
-	 * Null when Voxy is absent. Present whenever Voxy's Iris pipeline data is
-	 * reachable — independent of the aux-target requirement above.
-	 */
-	private final net.irisshaders.iris.pathways.VoxyLodDepth voxyLodDepth;
 	private final CompositeRenderer compositeRenderer;
 	private final FinalPassRenderer finalPassRenderer;
 	private final CustomTextureManager customTextureManager;
-	private final DynamicTexture whitePixel;
-	private final DynamicTexture biggerWhitePixel;
+	private final NativeImageBackedSingleColorTexture whitePixel;
+	private final NativeImageBackedSingleColorTexture biggerWhitePixel;
 	private final FrameUpdateNotifier updateNotifier;
 	private final CenterDepthSampler centerDepthSampler;
 	private final ColorSpaceConverter colorSpaceConverter;
+	private final RenderTargetMipmapState mipmapsBeforeShadow;
+	private final RenderTargetMipmapState mipmapsAfterPrepare;
+	private final RenderTargetMipmapState mipmapsAfterTranslucent;
 	private final ImmutableSet<Integer> flippedBeforeShadow;
 	private final ImmutableSet<Integer> flippedAfterPrepare;
 	private final ImmutableSet<Integer> flippedAfterTranslucent;
 	private final HorizonRenderer horizonRenderer = new HorizonRenderer();
-	@Nullable
-	private WynncraftBiomeFogRenderer wynncraftBiomeFogRenderer;
-	@Nullable
-	private WynncraftSkyboxRenderer wynncraftSkyboxRenderer;
-	@Nullable
-	private WynncraftTransitionRenderer wynncraftTransitionRenderer;
 	@Nullable
 	private final ComputeProgram[] shadowComputes;
 	private final float sunPathRotation;
@@ -230,14 +252,15 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	private final int shadowMapResolution;
 	private final ParticleRenderingSettings particleRenderingSettings;
 	private final PackDirectives packDirectives;
-	private final Set<GlImage> customImages;
-	private final ImmutableList<ImageClearPass> clearImages;
+	private final Set<CustomImage> customImages;
+	private final ImmutableList<CustomImage> clearImages;
 	private final ShaderPack pack;
 	private final PackShadowDirectives shadowDirectives;
 	private final DHCompat dhCompat;
 	private final int stackSize = 0;
 	private final boolean skipAllRendering;
 	private final CloudSetting dhCloudSetting;
+	private final boolean supportsEndFlash;
 	public boolean isBeforeTranslucent;
 	private boolean initializedBlockIds;
 	private ShaderStorageBufferHolder shaderStorageBufferHolder;
@@ -252,450 +275,437 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	private boolean isRenderingWorld;
 	private boolean isMainBound;
 	private boolean shouldBindPBR;
-	private boolean runSetupComputesOnNextFrame;
-	private int ambiencePhotonCloudHistoryReseedFrames;
-	private static int ambiencePresentationMaskFrames;
-	private static int ambiencePreviousFrameTexture;
-	private static int ambiencePreviousFrameWidth;
-	private static int ambiencePreviousFrameHeight;
-	private static boolean ambiencePreviousFrameReady;
-	@Nullable
-	private static GlFramebuffer ambiencePreviousFrameFramebuffer;
-	private AbstractTexture currentNormalTexture;
-	private AbstractTexture currentSpecularTexture;
+	private TextureHandle currentNormalTexture;
+	private GpuSampler normalNativeSampler, specularNativeSampler;
+	private TextureHandle currentSpecularTexture;
 	private ColorSpace currentColorSpace;
-	private GlFramebuffer defaultFB;
-	private GlFramebuffer defaultFBAlt;
-	private GlFramebuffer defaultFBShadow;
-	private final boolean supportsEndFlash;
 	private GlSampler normalSampler = GlSampler.MIPPED_NEAREST, specularSampler = GlSampler.MIPPED_NEAREST;
-
 	private int albedoTex;
-
-
-	// Skybox fog/sky state: tracks active skybox for fog color override + post-process primary.
-	// Public for iris_wynncraftPrimarySkyboxId uniform access from CommonUniforms.
-	public static int displayedSkyboxId = 0;
-
-	// Grace period: a skybox id that just faded out or was switched away. Domes
-	// with this id stay GPU-discarded and can't re-trigger detection (preferred OR
-	// fallback) until the grace expires. Prevents the still-loaded dome entity
-	// from popping back as a floating patch or re-triggering a fade-in cycle.
-	public static int recentSkyboxId = 0;
-	public static long recentSkyboxExpiryMs = 0;
-	private static final long RECENT_SKYBOX_GRACE_MS = 10_000;
-
-	// Exponential smoothing replaces the old hold+fade state machine. No hold
-	// timer, no sticky branch, no edge transitions. Opacity decays smoothly
-	// when detection drops (resilient to EntityCulling gaps: a 1-frame gap
-	// causes a ~1% dip that recovers instantly) and fades in smoothly when
-	// detection appears. Frame-rate-independent via dt.
-	private long lastSkyboxFrameMs = 0;
-	public static float skyboxFadeOpacity = 0.0f;
-
-	// Debounce: a new skybox id must be detected for several consecutive frames
-	// before the display switches. Filters single-frame noise from passing
-	// through a wrong region's dome while teleporting/flying fast.
-	private int candidateSkyboxId = 0;
-	private int candidateFrameCount = 0;
-	private static final int SKYBOX_SWITCH_FRAMES = 3;
+	private boolean shouldRemovePhase = false;
 
 	public IrisRenderingPipeline(ProgramSet programSet) {
 		long constructorStartNanos = System.nanoTime();
-		ShaderPrinter.resetPrintState();
 		this.ambiencePool = Iris.getAmbienceRenderTargetPoolForPipelineBuild();
-		this.ambiencePoolAllocation = ambiencePool == null ? null : ambiencePool.createAllocation(Iris.getAmbienceRenderTargetPoolProfileKeyForPipelineBuild());
-		boolean constructed = false;
+		this.ambiencePoolAllocation = this.ambiencePool == null ? null
+			: this.ambiencePool.createAllocation(Iris.getAmbienceRenderTargetPoolProfileKeyForPipelineBuild());
+		var cleanup = new ArrayList<Runnable>();
+		if (this.ambiencePoolAllocation != null) {
+			// Runs last on failure, after the render targets have released their pooled resources.
+			cleanup.add(this.ambiencePoolAllocation::close);
+		}
+		cleanup.add(this.horizonRenderer::destroy);
+
 		try {
+			ShaderPrinter.resetPrintState();
 
-		this.shouldRenderUnderwaterOverlay = programSet.getPackDirectives().underwaterOverlay();
-		this.supportsEndFlash = programSet.getPackDirectives().supportsEndFlash();
-		this.shouldRenderVignette = programSet.getPackDirectives().vignette();
-		this.shouldWriteRainAndSnowToDepthBuffer = programSet.getPackDirectives().rainDepth();
-		this.oldLighting = programSet.getPackDirectives().isOldLighting();
-		this.updateNotifier = new FrameUpdateNotifier();
-		this.packDirectives = programSet.getPackDirectives();
-		this.customTextureMap = programSet.getPackDirectives().getTextureMap();
-		this.separateHardwareSamplers = programSet.getPack().hasFeature(FeatureFlags.SEPARATE_HARDWARE_SAMPLERS);
-		this.shadowDirectives = packDirectives.getShadowDirectives();
-		this.cloudSetting = programSet.getPackDirectives().getCloudSetting();
-		this.dhCloudSetting = programSet.getPackDirectives().getDHCloudSetting();
-		this.shouldRenderSun = programSet.getPackDirectives().shouldRenderSun();
-		this.shouldRenderWeather = programSet.getPackDirectives().shouldRenderWeather();
-		this.shouldRenderWeatherParticles = programSet.getPackDirectives().shouldRenderWeatherParticles();
-		this.shouldRenderMoon = programSet.getPackDirectives().shouldRenderMoon();
-		this.shouldRenderStars = programSet.getPackDirectives().shouldRenderStars();
-		this.shouldRenderSkyDisc = programSet.getPackDirectives().shouldRenderSkyDisc();
-		this.allowConcurrentCompute = programSet.getPackDirectives().getConcurrentCompute();
-		this.skipAllRendering = programSet.getPackDirectives().skipAllRendering();
-		this.frustumCulling = programSet.getPackDirectives().shouldUseFrustumCulling();
-		this.occlusionCulling = programSet.getPackDirectives().shouldUseOcclusionCulling();
-		this.resolver = new ProgramFallbackResolver(programSet);
-		String packName = Iris.getCurrentPackName();
-		this.wynncraftPhotonShaderPack = packName != null && packName.toLowerCase(Locale.ROOT).contains("photon");
-		boolean hasEntitiesTrans = programSet.get(ProgramId.EntitiesTrans).isPresent();
-		this.wynncraftFallbackVfxTranslucency = wynncraftPhotonShaderPack && !hasEntitiesTrans;
-		this.pack = programSet.getPack();
-        WorldRenderingSettings.INSTANCE.setVertexFormat(
-                FormatAnalyzer.createFormat(true, true, true, true)); // TODO 26.2... or never.
+			this.shouldRenderUnderwaterOverlay = programSet.getPackDirectives().underwaterOverlay();
+			this.supportsEndFlash = programSet.getPackDirectives().supportsEndFlash();
+			this.shouldRenderVignette = programSet.getPackDirectives().vignette();
+			this.shouldWriteRainAndSnowToDepthBuffer = programSet.getPackDirectives().rainDepth();
+			this.oldLighting = programSet.getPackDirectives().isOldLighting();
+			this.updateNotifier = new FrameUpdateNotifier();
+			this.packDirectives = programSet.getPackDirectives();
+			this.customTextureMap = programSet.getPackDirectives().getTextureMap();
+			this.separateHardwareSamplers = programSet.getPack().hasFeature(FeatureFlags.SEPARATE_HARDWARE_SAMPLERS);
+			this.shadowDirectives = this.packDirectives.getShadowDirectives();
+			this.cloudSetting = programSet.getPackDirectives().getCloudSetting();
+			this.dhCloudSetting = programSet.getPackDirectives().getDHCloudSetting();
+			this.shouldRenderSun = programSet.getPackDirectives().shouldRenderSun();
+			this.shouldRenderWeather = programSet.getPackDirectives().shouldRenderWeather();
+			this.shouldRenderWeatherParticles = programSet.getPackDirectives().shouldRenderWeatherParticles();
+			this.shouldRenderMoon = programSet.getPackDirectives().shouldRenderMoon();
+			this.shouldRenderStars = programSet.getPackDirectives().shouldRenderStars();
+			this.shouldRenderSkyDisc = programSet.getPackDirectives().shouldRenderSkyDisc();
+			this.allowConcurrentCompute = programSet.getPackDirectives().getConcurrentCompute();
+			this.skipAllRendering = programSet.getPackDirectives().skipAllRendering();
+			this.frustumCulling = programSet.getPackDirectives().shouldUseFrustumCulling();
+			this.occlusionCulling = programSet.getPackDirectives().shouldUseOcclusionCulling();
+			this.resolver = new ProgramFallbackResolver(programSet);
+			String packName = Iris.getCurrentPackName();
+			this.wynncraftPhotonShaderPack = packName != null && packName.toLowerCase(Locale.ROOT).contains("photon");
+			this.wynncraftFallbackVfxTranslucency = this.wynncraftPhotonShaderPack && programSet.get(ProgramId.EntitiesTrans).isEmpty();
+			this.pack = programSet.getPack();
+			WorldRenderingSettings.INSTANCE.setVertexFormat(FormatAnalyzer.createFormat(true, true, true, true));
 
-		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-		GpuTexture depthTexture  = main.getDepthTexture();
-		int internalFormat = GlConst.toGlInternalId(depthTexture.getFormat());
-		DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromGlEnumOrDefault(internalFormat);
+			RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+			GpuTexture depthTexture = main.getDepthTexture();
+			DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromMojang(depthTexture.getFormat());
 
-		if (!pack.getBufferObjects().isEmpty()) {
-			if (IrisRenderSystem.supportsSSBO()) {
-				this.shaderStorageBufferHolder = new ShaderStorageBufferHolder(pack.getBufferObjects(), main.width, main.height);
+			if (!this.pack.getBufferObjects().isEmpty()) {
+				if (IrisRenderSystem.supportsSSBO()) {
+					this.shaderStorageBufferHolder = new ShaderStorageBufferHolder(this.pack.getBufferObjects(), main.width, main.height);
 
-				this.shaderStorageBufferHolder.setupBuffers();
-			} else {
-				throw new IllegalStateException("Shader storage buffers/immutable buffer storage is not supported on this graphics card, however the shaderpack requested them? This shouldn't be possible.");
-			}
-		} else {
-			for (int i = 0; i < Math.min(16, SamplerLimits.get().getMaxShaderStorageUnits()); i++) {
-				IrisRenderSystem.bindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, i, 0);
-			}
-		}
-
-		long customImagesStartNanos = System.nanoTime();
-		this.customImages = new HashSet<>();
-		for (ImageInformation information : programSet.getPack().getIrisCustomImages()) {
-			if (ambiencePool != null && !information.isRelative() && information.clear()) {
-				AmbienceRenderTargetPool.AcquiredImage acquired = ambiencePool.acquireCustomImage(ambiencePoolAllocation, information);
-				customImages.add(acquired.image());
-				ambienceCustomImageRefs.add(acquired.ref());
-			} else if (information.isRelative()) {
-				customImages.add(new GlImage.Relative(information.name(), information.samplerName(), information.format(), information.internalTextureFormat(), information.type(), information.clear(), information.relativeWidth(), information.relativeHeight(), main.width, main.height));
-			} else {
-				customImages.add(new GlImage(information.name(), information.samplerName(), information.target(), information.format(), information.internalTextureFormat(), information.type(), information.clear(), information.width(), information.height(), information.depth()));
-			}
-		}
-		long customImagesNanos = System.nanoTime() - customImagesStartNanos;
-
-		this.clearImages = customImages.stream()
-			.filter(GlImage::shouldClear)
-			.map(ImageClearPass::create)
-			.collect(ImmutableList.toImmutableList());
-
-		// Post-process biome fog (mushroom_fields close fog for Mist Woods).
-		wynncraftBiomeFogRenderer = new WynncraftBiomeFogRenderer(main.width, main.height);
-		// Post-process skybox (primary only — cutouts render in-shader via EntityPatcher).
-		wynncraftSkyboxRenderer = new WynncraftSkyboxRenderer(main.width, main.height);
-		wynncraftTransitionRenderer = new WynncraftTransitionRenderer(main.width, main.height);
-
-		if (programSet.getPackDirectives().getParticleRenderingSettings() != ParticleRenderingSettings.UNSET) {
-			this.particleRenderingSettings = programSet.getPackDirectives().getParticleRenderingSettings();
-		} else if (programSet.getComposite(ProgramArrayId.Deferred).length > 0 && !programSet.getPackDirectives().shouldUseSeparateEntityDraws()) {
-			this.particleRenderingSettings = ParticleRenderingSettings.AFTER;
-		} else {
-			this.particleRenderingSettings = ParticleRenderingSettings.MIXED;
-		}
-
-		long renderTargetsStartNanos = System.nanoTime();
-		this.renderTargets = new RenderTargets(main.width, main.height, depthTexture, ((Blaze3dRenderTargetExt) main).iris$getDepthBufferVersion(), depthBufferFormat, programSet.getPackDirectives().getRenderTargetDirectives().getRenderTargetSettings(), programSet.getPackDirectives(), ambiencePool, ambiencePoolAllocation);
-		long renderTargetsNanos = System.nanoTime() - renderTargetsStartNanos;
-		this.sunPathRotation = programSet.getPackDirectives().getSunPathRotation();
-
-		PackShadowDirectives shadowDirectives = programSet.getPackDirectives().getShadowDirectives();
-
-		if (shadowDirectives.isDistanceRenderMulExplicit()) {
-			if (shadowDirectives.getDistanceRenderMul() >= 0.0) {
-				// add 15 and then divide by 16 to ensure we're rounding up
-				forcedShadowRenderDistanceChunks =
-					OptionalInt.of(((int) (shadowDirectives.getDistance() * shadowDirectives.getDistanceRenderMul()) + 15) / 16);
-			} else {
-				forcedShadowRenderDistanceChunks = OptionalInt.of(-1);
-			}
-		} else {
-			forcedShadowRenderDistanceChunks = OptionalInt.empty();
-		}
-
-		this.customUniforms = programSet.getPack().customUniforms.build(
-			holder -> CommonUniforms.addNonDynamicUniforms(holder, programSet.getPack().getIdMap(), programSet.getPackDirectives(), this.updateNotifier)
-		);
-
-		// Don't clobber anything in texture unit 0. It probably won't cause issues, but we're just being cautious here.
-		GlStateManager._activeTexture(GL20C.GL_TEXTURE2);
-
-		customTextureManager = new CustomTextureManager(programSet.getPackDirectives(), programSet.getPack().getCustomTextureDataMap(), programSet.getPack().getIrisCustomTextureDataMap(), programSet.getPack().getCustomNoiseTexture());
-		whitePixel = new NativeImageBackedSingleColorTexture(255, 255, 255, 255);
-		biggerWhitePixel = new NativeImageBackedSingleColorTexture(32, 32, 255, 255, 255, 255);
-
-		GlStateManager._activeTexture(GL20C.GL_TEXTURE0);
-
-		BufferFlipper flipper = new BufferFlipper();
-
-		this.centerDepthSampler = new CenterDepthSampler(() -> renderTargets.getDepthTexture().iris$getGlId(), programSet.getPackDirectives().getCenterDepthHalfLife());
-
-		this.shadowMapResolution = programSet.getPackDirectives().getShadowDirectives().getResolution();
-
-		this.shadowTargetsSupplier = () -> {
-			if (shadowRenderTargets == null) {
-				// TODO: Support more than two shadowcolor render targets
-				this.shadowRenderTargets = new ShadowRenderTargets(this, shadowMapResolution, shadowDirectives, ambiencePool, ambiencePoolAllocation);
-			}
-
-			return shadowRenderTargets;
-		};
-
-		if (shadowDirectives.isShadowEnabled() == OptionalBoolean.TRUE) {
-			shadowTargetsSupplier.get();
-		}
-
-		this.shadowComputes = createShadowComputes(programSet.getShadowCompute(), programSet);
-
-		if (FullScreenQuadRenderer.init() != -1) throw new IllegalStateException("WHY");
-
-		this.beginRenderer = new CompositeRenderer(this, CompositePass.BEGIN, programSet.getPackDirectives(), programSet.getComposite(ProgramArrayId.Begin), programSet.getCompute(ProgramArrayId.Begin), renderTargets, shaderStorageBufferHolder,
-			customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier, TextureStage.BEGIN,
-			customTextureManager.getCustomTextureIdMap().getOrDefault(TextureStage.BEGIN, Object2ObjectMaps.emptyMap()), customTextureManager.getIrisCustomTextures(), customImages,
-			programSet.getPackDirectives().getExplicitFlips("begin_pre"), customUniforms);
-
-		flippedBeforeShadow = flipper.snapshot();
-
-		this.prepareRenderer = new CompositeRenderer(this, CompositePass.PREPARE, programSet.getPackDirectives(), programSet.getComposite(ProgramArrayId.Prepare), programSet.getCompute(ProgramArrayId.Prepare), renderTargets, shaderStorageBufferHolder,
-			customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier, TextureStage.PREPARE,
-			customTextureManager.getCustomTextureIdMap().getOrDefault(TextureStage.PREPARE, Object2ObjectMaps.emptyMap()), customTextureManager.getIrisCustomTextures(), customImages,
-			programSet.getPackDirectives().getExplicitFlips("prepare_pre"), customUniforms);
-
-		flippedAfterPrepare = flipper.snapshot();
-
-		this.deferredRenderer = new CompositeRenderer(this, CompositePass.DEFERRED, programSet.getPackDirectives(), programSet.getComposite(ProgramArrayId.Deferred), programSet.getCompute(ProgramArrayId.Deferred), renderTargets, shaderStorageBufferHolder,
-			customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier, TextureStage.DEFERRED,
-			customTextureManager.getCustomTextureIdMap().getOrDefault(TextureStage.DEFERRED, Object2ObjectMaps.emptyMap()), customTextureManager.getIrisCustomTextures(), customImages,
-			programSet.getPackDirectives().getExplicitFlips("deferred_pre"), customUniforms);
-
-		flippedAfterTranslucent = flipper.snapshot();
-
-		this.compositeRenderer = new CompositeRenderer(this, CompositePass.COMPOSITE, programSet.getPackDirectives(), programSet.getComposite(ProgramArrayId.Composite), programSet.getCompute(ProgramArrayId.Composite), renderTargets, shaderStorageBufferHolder,
-			customTextureManager.getNoiseTexture(), updateNotifier, centerDepthSampler, flipper, shadowTargetsSupplier, TextureStage.COMPOSITE_AND_FINAL,
-			customTextureManager.getCustomTextureIdMap().getOrDefault(TextureStage.COMPOSITE_AND_FINAL, Object2ObjectMaps.emptyMap()), customTextureManager.getIrisCustomTextures(), customImages,
-			programSet.getPackDirectives().getExplicitFlips("composite_pre"), customUniforms);
-		this.finalPassRenderer = new FinalPassRenderer(this, programSet, renderTargets, customTextureManager.getNoiseTexture(), shaderStorageBufferHolder, updateNotifier, flipper.snapshot(),
-			centerDepthSampler, shadowTargetsSupplier,
-			customTextureManager.getCustomTextureIdMap().getOrDefault(TextureStage.COMPOSITE_AND_FINAL, Object2ObjectMaps.emptyMap()), customTextureManager.getIrisCustomTextures(), customImages,
-			this.compositeRenderer.getFlippedAtLeastOnceFinal(), customUniforms);
-
-		Supplier<ImmutableSet<Integer>> flipped =
-			() -> isBeforeTranslucent ? flippedAfterPrepare : flippedAfterTranslucent;
-
-		IntFunction<ProgramSamplers> createTerrainSamplers = (programId) -> {
-			ProgramSamplers.Builder builder = ProgramSamplers.builder(programId, IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS);
-
-			ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor = ProgramSamplers.customTextureSamplerInterceptor(builder, customTextureManager.getCustomTextureIdMap().getOrDefault(TextureStage.GBUFFERS_AND_SHADOW, Object2ObjectMaps.emptyMap()));
-
-			IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, false, this);
-			IrisSamplers.addCustomTextures(builder, customTextureManager.getIrisCustomTextures());
-
-			if (!shouldBindPBR) {
-				shouldBindPBR = IrisSamplers.hasPBRSamplers(customTextureSamplerInterceptor);
-			}
-
-			IrisSamplers.addLevelSamplers(customTextureSamplerInterceptor, this, whitePixel, true, true, false);
-			IrisSamplers.addWorldDepthSamplers(customTextureSamplerInterceptor, renderTargets);
-			IrisSamplers.addNoiseSampler(customTextureSamplerInterceptor, customTextureManager.getNoiseTexture());
-			IrisSamplers.addCustomImages(customTextureSamplerInterceptor, customImages);
-
-			if (IrisSamplers.hasShadowSamplers(customTextureSamplerInterceptor)) {
-				// we compiled the non-Sodium version of this program first... so if this is somehow null, something
-				// very odd is going on.
-				IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, Objects.requireNonNull(shadowRenderTargets), null, separateHardwareSamplers);
-			}
-
-			return builder.build();
-		};
-
-		IntFunction<ProgramImages> createTerrainImages = (programId) -> {
-			ProgramImages.Builder builder = ProgramImages.builder(programId);
-
-			IrisImages.addRenderTargetImages(builder, flipped, renderTargets);
-			IrisImages.addCustomImages(builder, customImages);
-
-			if (IrisImages.hasShadowImages(builder)) {
-				// we compiled the non-Sodium version of this program first... so if this is somehow null, something
-				// very odd is going on.
-				IrisImages.addShadowColorImages(builder, Objects.requireNonNull(shadowRenderTargets), null);
-			}
-
-			return builder.build();
-		};
-
-		this.dhCompat = new DHCompat(this, shadowDirectives.isDhShadowEnabled().orElse(true));
-
-		this.loadedShaders = new HashSet<>();
-
-
-		ShaderLoadingMap loadingMap = new ShaderLoadingMap((key, patchType) -> {
-			try {
-				if (key.isShadow()) {
-					return createShadowShader(key.getName(), resolver.resolve(key.getProgram()), key, patchType);
-				} else if (key == ShaderKey.WYNNCRAFT_VFX_TRANSLUCENT) {
-					return createShader(key.getName(), Optional.empty(), key, patchType);
+					cleanup.add(this.shaderStorageBufferHolder::close);
 				} else {
-					return createShader(key.getName(), resolver.resolve(key.getProgram()), key, patchType);
+					throw new IllegalStateException("shader storage buffers are not supported");
 				}
-			} catch (FakeChainedJsonException e) {
-				destroyShaders();
-				throw e.getTrueException();
-			} catch (IOException e) {
-				destroyShaders();
-				throw new RuntimeException(e);
-			} catch (RuntimeException e) {
-				destroyShaders();
-				throw e;
 			}
-		});
 
-		this.shaderMap = new ShaderMap(loadingMap, (shader) -> {
-			if (shader.key().isShadow()) {
-				return shadowRenderTargets == null;
+			this.customImages = new LinkedHashSet<>();
+			cleanup.add(() -> {
+				this.customImages.forEach(CustomImage::destroy);
+				this.releaseAmbienceCustomImageRefs();
+			});
+
+			for (ImageInformation information : programSet.getPack().getIrisCustomImages()) {
+				if (this.ambiencePool != null && !information.isRelative() && information.clear()) {
+					AmbienceRenderTargetPool.AcquiredImage acquired = this.ambiencePool.acquireCustomImage(this.ambiencePoolAllocation, information);
+					this.customImages.add(acquired.image());
+					this.ambienceCustomImageRefs.add(acquired.ref());
+				} else if (information.isRelative()) {
+					this.customImages.add(new CustomImage.Relative(information.name(), information.samplerName(), information.format(),
+						information.internalTextureFormat(), information.type(), information.clear(), information.relativeWidth(),
+						information.relativeHeight(), main.width, main.height));
+				} else {
+					this.customImages.add(
+						new CustomImage(information.name(), information.samplerName(), information.target(), information.format(),
+							information.internalTextureFormat(), information.type(), information.clear(), information.width(),
+							information.height(), information.depth()));
+				}
+			}
+
+			this.clearImages = this.customImages.stream().filter(CustomImage::shouldClear).collect(ImmutableList.toImmutableList());
+
+			if (programSet.getPackDirectives().getParticleRenderingSettings() != ParticleRenderingSettings.UNSET) {
+				this.particleRenderingSettings = programSet.getPackDirectives().getParticleRenderingSettings();
+			} else if (programSet.getComposite(ProgramArrayId.Deferred).length > 0 && !programSet.getPackDirectives()
+				.shouldUseSeparateEntityDraws()) {
+				this.particleRenderingSettings = ParticleRenderingSettings.AFTER;
 			} else {
-				return false;
-			}
-		}, loadedShaders::add);
-
-		initializedBlockIds = false;
-
-		WorldRenderingSettings.INSTANCE.setEntityIds(programSet.getPack().getIdMap().getEntityIdMap());
-		WorldRenderingSettings.INSTANCE.setItemIds(programSet.getPack().getIdMap().getItemIdMap());
-		WorldRenderingSettings.INSTANCE.setAmbientOcclusionLevel(programSet.getPackDirectives().getAmbientOcclusionLevel());
-		WorldRenderingSettings.INSTANCE.setDisableDirectionalShading(shouldDisableDirectionalShading());
-		WorldRenderingSettings.INSTANCE.setUseSeparateAo(programSet.getPackDirectives().shouldUseSeparateAo());
-		WorldRenderingSettings.INSTANCE.setBreaksAnisotropy(programSet.getPackDirectives().breaksAnisotropy());
-		WorldRenderingSettings.INSTANCE.setVoxelizeLightBlocks(programSet.getPackDirectives().shouldVoxelizeLightBlocks());
-		WorldRenderingSettings.INSTANCE.setSeparateEntityDraws(programSet.getPackDirectives().shouldUseSeparateEntityDraws());
-
-		if (shadowRenderTargets != null) {
-			GlProgram shader = shaderMap.getShader(ShaderKey.SHADOW_TERRAIN_CUTOUT);
-			boolean shadowUsesImages = false;
-
-			if (shader instanceof ExtendedShader shader2) {
-				shadowUsesImages = shader2.hasActiveImages();
+				this.particleRenderingSettings = ParticleRenderingSettings.MIXED;
 			}
 
-			this.shadowClearPasses = ClearPassCreator.createShadowClearPasses(shadowRenderTargets, false, shadowDirectives);
-			this.shadowClearPassesFull = ClearPassCreator.createShadowClearPasses(shadowRenderTargets, true, shadowDirectives);
-			this.shadowCompositeRenderer = new ShadowCompositeRenderer(this, programSet.getPackDirectives(), programSet.getComposite(ProgramArrayId.ShadowComposite), programSet.getCompute(ProgramArrayId.ShadowComposite), this.shadowRenderTargets, this.shaderStorageBufferHolder, customTextureManager.getNoiseTexture(), updateNotifier,
-				customTextureManager.getCustomTextureIdMap(TextureStage.SHADOWCOMP), customImages, programSet.getPackDirectives().getExplicitFlips("shadowcomp_pre"), customTextureManager.getIrisCustomTextures(), customUniforms);
+			this.renderTargets = new RenderTargets(main.width, main.height, depthTexture,
+				((Blaze3dRenderTargetExt) main).iris$getDepthBufferVersion(), depthBufferFormat,
+				programSet.getPackDirectives().getRenderTargetDirectives().getRenderTargetSettings(), programSet.getPackDirectives(),
+				this.ambiencePool, this.ambiencePoolAllocation);
+			cleanup.add(this.renderTargets::destroy);
+			this.packSamplers = new PackSamplers(this.shaderStorageBufferHolder);
+			cleanup.add(this.packSamplers::close);
+			this.sunPathRotation = programSet.getPackDirectives().getSunPathRotation();
 
-			if (programSet.getPackDirectives().getShadowDirectives().isShadowEnabled().orElse(true)) {
-				this.shadowRenderer = new ShadowRenderer(this, resolver.resolveNullable(ProgramId.ShadowSolid),
-					programSet.getPackDirectives(), shadowRenderTargets, shadowCompositeRenderer, customUniforms, programSet.getPack().hasFeature(FeatureFlags.SEPARATE_HARDWARE_SAMPLERS));
+			PackShadowDirectives shadowDirectives = programSet.getPackDirectives().getShadowDirectives();
+
+			if (shadowDirectives.isDistanceRenderMulExplicit()) {
+				if (shadowDirectives.getDistanceRenderMul() >= 0.0) {
+
+					this.forcedShadowRenderDistanceChunks = OptionalInt.of(
+						((int) (shadowDirectives.getDistance() * shadowDirectives.getDistanceRenderMul()) + 15) / 16);
+				} else {
+					this.forcedShadowRenderDistanceChunks = OptionalInt.of(-1);
+				}
 			} else {
-				shadowRenderer = null;
+				this.forcedShadowRenderDistanceChunks = OptionalInt.empty();
 			}
 
-			defaultFBShadow = shadowRenderTargets.createFramebufferWritingToMain(new int[] {0});
-		} else {
-			this.shadowClearPasses = ImmutableList.of();
-			this.shadowClearPassesFull = ImmutableList.of();
-			this.shadowCompositeRenderer = null;
-			this.shadowRenderer = null;
-		}
+			this.customUniforms = programSet.getPack().customUniforms.build(holder -> {
+				CommonUniforms.addNonDynamicUniforms(holder, programSet.getPack().getIdMap(), programSet.getPackDirectives(),
+					this.updateNotifier);
+				BuiltinReplacementUniforms.addBuiltinReplacementUniforms(holder);
+				VanillaUniforms.addVanillaUniforms(holder);
+				programSet.getPack().getShaderPackOptions().getRealtimeSettings().registerUniforms(holder);
+			});
 
-		this.setup = createSetupComputes(programSet.getSetup(), programSet, TextureStage.SETUP);
+			this.frameUniforms = new FrameUniforms(this.customUniforms);
+			cleanup.add(this.frameUniforms::close);
 
-		// first optimization pass
-		this.customUniforms.optimise();
-		boolean hasRun = false;
+			this.customTextureManager = new CustomTextureManager(programSet.getPackDirectives(),
+				programSet.getPack().getCustomTextureDataMap(), programSet.getPack().getIrisCustomTextureDataMap(),
+				programSet.getPack().getCustomNoiseTexture());
+			cleanup.add(this.customTextureManager::destroy);
+			this.whitePixel = new NativeImageBackedSingleColorTexture(255, 255, 255, 255);
+			cleanup.add(this.whitePixel::close);
+			this.biggerWhitePixel = new NativeImageBackedSingleColorTexture(32, 32, 255, 255, 255, 255);
+			cleanup.add(this.biggerWhitePixel::close);
 
-		this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true,
-			programSet.getPackDirectives().getRenderTargetDirectives());
-		this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false,
-			programSet.getPackDirectives().getRenderTargetDirectives());
+			BufferFlipper flipper = new BufferFlipper();
+			this.centerDepthSampler = new CenterDepthSampler(this.packSamplers, this.renderTargets::getDepthTexture,
+				programSet.getPackDirectives().getCenterDepthHalfLife());
+			cleanup.add(this.centerDepthSampler::destroy);
 
-		for (ComputeProgram program : setup) {
-			if (program != null) {
-				if (!hasRun) {
-					hasRun = true;
-					renderTargets.onFullClear();
-					Vector3d fogColor3 = CapturedRenderingState.INSTANCE.getFogColor();
+			this.shadowMapResolution = programSet.getPackDirectives().getShadowDirectives().getResolution();
 
-					// NB: The alpha value must be 1.0 here, or else you will get a bunch of bugs. Sildur's Vibrant Shaders
-					//     will give you pink reflections and other weirdness if this is zero.
-					Vector4f fogColor = new Vector4f((float) fogColor3.x, (float) fogColor3.y, (float) fogColor3.z, 1.0F);
+			this.shadowTargetsSupplier = () -> {
+				if (this.shadowRenderTargets == null) {
 
-					clearPassesFull.forEach(clearPass -> clearPass.execute(fogColor));
-				}
-				program.use();
-				program.dispatch(1, 1);
-			}
-		}
-
-		if (hasRun) {
-			ComputeProgram.unbind();
-		}
-
-		if (programSet.getPackDirectives().supportsColorCorrection()) {
-			colorSpaceConverter = new ColorSpaceConverter() {
-				@Override
-				public void rebuildProgram(int width, int height, ColorSpace colorSpace) {
-
+					this.shadowRenderTargets = new ShadowRenderTargets(this, this.shadowMapResolution, shadowDirectives, this.ambiencePool,
+						this.ambiencePoolAllocation);
+					cleanup.add(this.shadowRenderTargets::destroy);
 				}
 
-				@Override
-				public void process(GlTexture target) {
-
-				}
+				return this.shadowRenderTargets;
 			};
-		} else {
-			// TODO: Fix grid appearing on some devices with compute converter
-			//if (IrisRenderSystem.supportsCompute()) {
-			//	colorSpaceConverter = new ColorSpaceComputeConverter(main.width, main.height, IrisVideoSettings.colorSpace);
-			//} else {
-			colorSpaceConverter = new ColorSpaceFragmentConverter(main.width, main.height, IrisVideoSettings.colorSpace);
-			//}
+
+			if (shadowDirectives.isShadowEnabled() == OptionalBoolean.TRUE) {
+				this.shadowTargetsSupplier.get();
+			}
+
+			this.beginRenderer = new CompositeRenderer(this, CompositePass.BEGIN, programSet.getPackDirectives(),
+				programSet.getComposite(ProgramArrayId.Begin), programSet.getCompute(ProgramArrayId.Begin), this.renderTargets,
+				this.shaderStorageBufferHolder, this.customTextureManager.getNoiseTexture(), this.updateNotifier, this.centerDepthSampler,
+				flipper, this.shadowTargetsSupplier, TextureStage.BEGIN,
+				this.customTextureManager.getCustomTextureIdMap().getOrDefault(TextureStage.BEGIN, Object2ObjectMaps.emptyMap()),
+				this.customTextureManager.getIrisCustomTextures(), this.customImages,
+				programSet.getPackDirectives().getExplicitFlips("begin_pre"), this.customUniforms);
+			cleanup.add(this.beginRenderer::destroy);
+
+			this.flippedBeforeShadow = flipper.snapshot();
+			this.mipmapsBeforeShadow = this.renderTargets.plannedMipmaps();
+			this.shadowComputes = this.createShadowComputes(programSet.getShadowCompute(), programSet);
+			cleanup.add(() -> destroyComputes(this.shadowComputes));
+
+			this.prepareRenderer = new CompositeRenderer(this, CompositePass.PREPARE, programSet.getPackDirectives(),
+				programSet.getComposite(ProgramArrayId.Prepare), programSet.getCompute(ProgramArrayId.Prepare), this.renderTargets,
+				this.shaderStorageBufferHolder, this.customTextureManager.getNoiseTexture(), this.updateNotifier, this.centerDepthSampler,
+				flipper, this.shadowTargetsSupplier, TextureStage.PREPARE,
+				this.customTextureManager.getCustomTextureIdMap().getOrDefault(TextureStage.PREPARE, Object2ObjectMaps.emptyMap()),
+				this.customTextureManager.getIrisCustomTextures(), this.customImages,
+				programSet.getPackDirectives().getExplicitFlips("prepare_pre"), this.customUniforms);
+			cleanup.add(this.prepareRenderer::destroy);
+
+			this.flippedAfterPrepare = flipper.snapshot();
+			this.mipmapsAfterPrepare = this.renderTargets.plannedMipmaps();
+
+			this.deferredRenderer = new CompositeRenderer(this, CompositePass.DEFERRED, programSet.getPackDirectives(),
+				programSet.getComposite(ProgramArrayId.Deferred), programSet.getCompute(ProgramArrayId.Deferred), this.renderTargets,
+				this.shaderStorageBufferHolder, this.customTextureManager.getNoiseTexture(), this.updateNotifier, this.centerDepthSampler,
+				flipper, this.shadowTargetsSupplier, TextureStage.DEFERRED,
+				this.customTextureManager.getCustomTextureIdMap().getOrDefault(TextureStage.DEFERRED, Object2ObjectMaps.emptyMap()),
+				this.customTextureManager.getIrisCustomTextures(), this.customImages,
+				programSet.getPackDirectives().getExplicitFlips("deferred_pre"), this.customUniforms);
+			cleanup.add(this.deferredRenderer::destroy);
+
+			this.flippedAfterTranslucent = flipper.snapshot();
+			this.mipmapsAfterTranslucent = this.renderTargets.plannedMipmaps();
+
+			this.compositeRenderer = new CompositeRenderer(this, CompositePass.COMPOSITE, programSet.getPackDirectives(),
+				programSet.getComposite(ProgramArrayId.Composite), programSet.getCompute(ProgramArrayId.Composite), this.renderTargets,
+				this.shaderStorageBufferHolder, this.customTextureManager.getNoiseTexture(), this.updateNotifier, this.centerDepthSampler,
+				flipper, this.shadowTargetsSupplier, TextureStage.COMPOSITE_AND_FINAL, this.customTextureManager.getCustomTextureIdMap()
+				.getOrDefault(TextureStage.COMPOSITE_AND_FINAL, Object2ObjectMaps.emptyMap()),
+				this.customTextureManager.getIrisCustomTextures(), this.customImages,
+				programSet.getPackDirectives().getExplicitFlips("composite_pre"), this.customUniforms);
+			cleanup.add(this.compositeRenderer::destroy);
+			this.finalPassRenderer = new FinalPassRenderer(this, programSet, this.renderTargets,
+				this.customTextureManager.getNoiseTexture(), this.shaderStorageBufferHolder, this.updateNotifier, flipper.snapshot(),
+				this.centerDepthSampler, this.shadowTargetsSupplier, this.customTextureManager.getCustomTextureIdMap()
+				.getOrDefault(TextureStage.COMPOSITE_AND_FINAL, Object2ObjectMaps.emptyMap()),
+				this.customTextureManager.getIrisCustomTextures(), this.customImages, this.compositeRenderer.getFlippedAtLeastOnceFinal(),
+				this.customUniforms);
+			cleanup.add(this.finalPassRenderer::destroy);
+
+			this.dhCompat = new DHCompat(this, shadowDirectives.isDhShadowEnabled().orElse(false));
+			cleanup.add(this.dhCompat::clearPipeline);
+
+			this.loadedShaders = new HashSet<>();
+			cleanup.add(this::destroyShaders);
+			this.worldTargets = new WorldRenderTargets(this.renderTargets, this.shadowTargetsSupplier, this.flippedAfterPrepare,
+				this.flippedAfterTranslucent);
+
+			ShaderLoadingMap loadingMap = new ShaderLoadingMap((key, patchType) -> {
+				try {
+					if (key.isShadow()) {
+						return this.createShadowShader(key.getName(), this.resolver.resolve(key.getProgram()), key, patchType);
+					} else if (key == ShaderKey.WYNNCRAFT_VFX_TRANSLUCENT) {
+						// Always synthesized: the pack's own entity programs don't know the translucency signal.
+						return this.createShader(key.getName(), Optional.empty(), key, patchType);
+					} else {
+						return this.createShader(key.getName(), this.resolver.resolve(key.getProgram()), key, patchType);
+					}
+				} catch (FakeChainedJsonException e) {
+					this.destroyShaders();
+
+					throw e.getTrueException();
+				} catch (IOException e) {
+					this.destroyShaders();
+
+					throw new RuntimeException(e);
+				} catch (RuntimeException e) {
+					this.destroyShaders();
+
+					throw e;
+				}
+			});
+			this.shaderMap = new ShaderMap(loadingMap, (shader) -> {
+				if (shader.key().isShadow()) {
+					return this.shadowRenderTargets == null;
+				} else {
+					return false;
+				}
+			}, this.loadedShaders::add);
+
+			this.initializedBlockIds = false;
+
+			WorldRenderingSettings.INSTANCE.setEntityIds(programSet.getPack().getIdMap().getEntityIdMap());
+			WorldRenderingSettings.INSTANCE.setItemIds(programSet.getPack().getIdMap().getItemIdMap());
+			WorldRenderingSettings.INSTANCE.setAmbientOcclusionLevel(programSet.getPackDirectives().getAmbientOcclusionLevel());
+			WorldRenderingSettings.INSTANCE.setDisableDirectionalShading(this.shouldDisableDirectionalShading());
+			WorldRenderingSettings.INSTANCE.setUseSeparateAo(programSet.getPackDirectives().shouldUseSeparateAo());
+			WorldRenderingSettings.INSTANCE.setBreaksAnisotropy(programSet.getPackDirectives().breaksAnisotropy());
+			WorldRenderingSettings.INSTANCE.setVoxelizeLightBlocks(programSet.getPackDirectives().shouldVoxelizeLightBlocks());
+			WorldRenderingSettings.INSTANCE.setSeparateEntityDraws(programSet.getPackDirectives().shouldUseSeparateEntityDraws());
+
+			if (this.shadowRenderTargets != null) {
+				boolean shadowUsesImages = false;
+				this.shadowClearPasses = ClearPassCreator.createShadowClearPasses(this.shadowRenderTargets, false, shadowDirectives);
+				this.shadowClearPassesFull = ClearPassCreator.createShadowClearPasses(this.shadowRenderTargets, true, shadowDirectives);
+				this.shadowCompositeRenderer = new ShadowCompositeRenderer(this, programSet.getPackDirectives(),
+					programSet.getComposite(ProgramArrayId.ShadowComposite), programSet.getCompute(ProgramArrayId.ShadowComposite),
+					this.shadowRenderTargets, this.shaderStorageBufferHolder, this.customTextureManager.getNoiseTexture(),
+					this.updateNotifier, this.customTextureManager.getCustomTextureIdMap(TextureStage.SHADOWCOMP), this.customImages,
+					programSet.getPackDirectives().getExplicitFlips("shadowcomp_pre"), this.customTextureManager.getIrisCustomTextures(),
+					this.customUniforms);
+
+				if (programSet.getPackDirectives().getShadowDirectives().isShadowEnabled().orElse(true)) {
+					this.shadowRenderer = new ShadowRenderer(this, this.resolver.resolveNullable(ProgramId.ShadowSolid),
+						programSet.getPackDirectives(), this.shadowRenderTargets, this.shadowCompositeRenderer, this.customUniforms,
+						programSet.getPack().hasFeature(FeatureFlags.SEPARATE_HARDWARE_SAMPLERS));
+				} else {
+					this.shadowRenderer = null;
+				}
+
+			} else {
+				this.shadowClearPasses = ImmutableList.of();
+				this.shadowClearPassesFull = ImmutableList.of();
+				this.shadowCompositeRenderer = null;
+				this.shadowRenderer = null;
+			}
+
+			this.setup = this.createSetupComputes(programSet.getSetup(), programSet, TextureStage.SETUP);
+			cleanup.add(() -> destroyComputes(this.setup));
+
+			this.customUniforms.optimise();
+
+			boolean hasRun = false;
+			this.clearPassesFull = ClearPassCreator.createClearPasses(this.renderTargets, true,
+				programSet.getPackDirectives().getRenderTargetDirectives());
+			this.clearPasses = ClearPassCreator.createClearPasses(this.renderTargets, false,
+				programSet.getPackDirectives().getRenderTargetDirectives());
+
+			if (programSet.getPackDirectives().supportsColorCorrection()) {
+				this.colorSpaceConverter = new ColorSpaceConverter() {
+					@Override
+					public void rebuildProgram(int width, int height, ColorSpace colorSpace) {
+					}
+
+					@Override
+					public void process(GpuTextureView target) {
+					}
+				};
+			} else {
+
+				this.colorSpaceConverter = new ColorSpaceFragmentConverter(this.packSamplers, main.width, main.height, IrisVideoSettings.colorSpace);
+			}
+
+			cleanup.add(this.colorSpaceConverter::close);
+			this.currentColorSpace = IrisVideoSettings.colorSpace;
+
+			// Built before the pack sampler layout is frozen below (Vulkan allocates it once).
+			this.wynncraftBiomeFogRenderer = new WynncraftBiomeFogRenderer(this.packSamplers, this.frameUniforms);
+			cleanup.add(this.wynncraftBiomeFogRenderer::destroy);
+			this.wynncraftSkyboxRenderer = new WynncraftSkyboxRenderer(this.packSamplers, this.frameUniforms);
+			cleanup.add(this.wynncraftSkyboxRenderer::destroy);
+			this.wynncraftTransitionRenderer = new WynncraftTransitionRenderer(this.packSamplers, this.frameUniforms);
+			cleanup.add(this.wynncraftTransitionRenderer::destroy);
+
+			this.packSamplers.beginFrame(this.frameUniforms.snapshot());
+
+			for (ComputeProgram program : this.setup) {
+				if (program != null) {
+					program.prepare();
+				}
+			}
+
+			for (ComputeProgram program : this.setup) {
+				if (program != null) {
+					if (!hasRun) {
+						hasRun = true;
+						this.renderTargets.onFullClear();
+
+						Vector3d fogColor3 = CapturedRenderingState.INSTANCE.getFogColor();
+
+						Vector4f fogColor = new Vector4f((float) fogColor3.x, (float) fogColor3.y, (float) fogColor3.z, 1.0F);
+						ClearPass.executeAll(this.clearPassesFull, fogColor);
+					}
+
+					program.dispatch(1, 1);
+				}
+			}
+
+			{
+				for (ComputeProgram program : this.shadowComputes) {
+					if (program != null) {
+						program.prepare();
+					}
+				}
+				this.loadedShaders.forEach(ExtendedShader::prepare);
+				IrisPipelines.preparePrograms(this, this.shaderMap);
+				this.beginRenderer.prepare();
+				this.prepareRenderer.prepare();
+				this.deferredRenderer.prepare();
+				this.compositeRenderer.prepare();
+				if (this.shadowCompositeRenderer != null) {
+					this.shadowCompositeRenderer.prepare();
+				}
+				this.finalPassRenderer.prepare();
+				this.colorSpaceConverter.prepare(main.getColorTextureView());
+				this.wynncraftBiomeFogRenderer.prepare(main.getColorTextureView());
+				this.wynncraftSkyboxRenderer.prepare(main.getColorTextureView());
+				this.wynncraftTransitionRenderer.prepare(main.getColorTextureView());
+				this.dhCompat.prepare();
+				this.preparePipelines();
+				Iris.getRenderBackend().finishCompilation();
+			}
+
+			if (this.ambiencePool != null) {
+				AmbienceRenderTargetPool.ProfilePressure pressure = this.getAmbienceProfilePressure();
+				WynncraftDebugLog.info("ambience-pipeline-build",
+					"Ambience pipeline build: total={}ms poolResources={} poolBytes={} poolBreakdown={} poolHits={} poolMisses={} profileResources={} profileSharedBytes={} profileExclusiveBytes={}",
+					(System.nanoTime() - constructorStartNanos) / 1_000_000L, this.ambiencePool.getResourceCount(),
+					this.ambiencePool.getEstimatedBytes(), this.ambiencePool.getBreakdown().compact(), this.ambiencePool.getHits(),
+					this.ambiencePool.getMisses(), pressure == null ? 0 : pressure.resources(), pressure == null ? 0L : pressure.sharedBytes(),
+					pressure == null ? 0L : pressure.exclusiveBytes());
+			}
+
+			cleanup.clear();
+		} catch (RuntimeException | Error failure) {
+			try {
+				Iris.getRenderBackend().finishCompilation();
+			} catch (RuntimeException | Error suppressed) {
+				if (suppressed != failure) {
+					failure.addSuppressed(suppressed);
+				}
+			}
+
+			for (var close : cleanup.reversed()) {
+				try {
+					close.run();
+				} catch (RuntimeException | Error suppressed) {
+					failure.addSuppressed(suppressed);
+				}
+			}
+
+			throw failure;
 		}
+	}
 
-		currentColorSpace = IrisVideoSettings.colorSpace;
-		int defaultTex = packDirectives.getFallbackTex();
-
-		defaultFB = flippedAfterPrepare.contains(defaultTex) ? renderTargets.createFramebufferWritingToAlt(new int[] { defaultTex }) : renderTargets.createFramebufferWritingToMain(new int[] { defaultTex });
-		defaultFBAlt = flippedAfterTranslucent.contains(defaultTex) ? renderTargets.createFramebufferWritingToAlt(new int[] { defaultTex }) : renderTargets.createFramebufferWritingToMain(new int[] { defaultTex });
-
-		// Voxy LOD-water-through-entity occlusion fix. No-op if Voxy isn't
-		// loaded or the active pack has no aux-only translucent targets.
-		// The aux targets must be captured at the same flip state Voxy wrote
-		// them in, which is flippedAfterPrepare (Voxy injects during the
-		// terrain CUTOUT pass, before any flip to the translucent state).
-		this.voxyEntityDepthClear = net.irisshaders.iris.pathways.VoxyEntityDepthClearPass.tryCreate(
-			this, renderTargets, flippedAfterPrepare);
-
-		// Voxy LOD depth access for the skybox sky classifier. Unlike the pass
-		// above this needs no pack-declared aux targets: it only READS Voxy's
-		// depth texture, whereas the clear pass writes into pack-declared aux
-		// color targets. Any pack rendering Voxy LODs qualifies.
-		this.voxyLodDepth = net.irisshaders.iris.pathways.VoxyLodDepth.tryCreate(this);
-
-		if (ambiencePool != null) {
-			AmbienceRenderTargetPool.ProfilePressure pressure = getAmbienceProfilePressure();
-			WynncraftDebugLog.info("ambience-pipeline-build",
-				"Ambience pipeline build: customImages={}ms renderTargets={}ms total={}ms poolResources={} poolBytes={} poolBreakdown={} poolHits={} poolMisses={} poolReleases={} poolDestroyed={} profileResources={} profileSharedBytes={} profileExclusiveBytes={} profileSharedBreakdown={} profileExclusiveBreakdown={}",
-				customImagesNanos / 1_000_000L,
-				renderTargetsNanos / 1_000_000L,
-				(System.nanoTime() - constructorStartNanos) / 1_000_000L,
-				ambiencePool.getResourceCount(),
-				ambiencePool.getEstimatedBytes(),
-				ambiencePool.getBreakdown().compact(),
-				ambiencePool.getHits(),
-				ambiencePool.getMisses(),
-				ambiencePool.getReleases(),
-				ambiencePool.getDestroyedResources(),
-				pressure == null ? 0 : pressure.resources(),
-				pressure == null ? 0L : pressure.sharedBytes(),
-				pressure == null ? 0L : pressure.exclusiveBytes(),
-				pressure == null ? "none" : pressure.sharedBreakdown().compact(),
-				pressure == null ? "none" : pressure.exclusiveBreakdown().compact());
-		}
-		constructed = true;
-		} finally {
-			if (!constructed && ambiencePoolAllocation != null) {
-				ambiencePoolAllocation.close();
+	private static void destroyComputes(ComputeProgram[] programs) {
+		for (var program : programs) {
+			if (program != null) {
+				program.close();
 			}
 		}
 	}
 
+	public GpuSampler normalNativeSampler() {
+		return this.normalNativeSampler;
+	}
+
+	public GpuSampler specularNativeSampler() {
+		return this.specularNativeSampler;
+	}
+
+	/** Re-applies this pipeline's world rendering settings, for a cached ambience profile being reactivated. */
 	public void applyWorldRenderingSettings() {
 		WorldRenderingSettings.INSTANCE.setEntityIds(pack.getIdMap().getEntityIdMap());
 		WorldRenderingSettings.INSTANCE.setItemIds(pack.getIdMap().getItemIdMap());
@@ -709,7 +719,6 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			BlockMaterialMapping.createBlockStateIdMap(pack.getIdMap().getBlockProperties(), pack.getIdMap().getTagEntries()));
 		WorldRenderingSettings.INSTANCE.setBlockTypeIds(BlockMaterialMapping.createBlockTypeMap(pack.getIdMap().getBlockRenderTypeMap()));
 		initializedBlockIds = true;
-		// 26.2: Sodium terrain programs are plain ShaderKeys now; the terrain vertex format is fixed (see constructor).
 		WorldRenderingSettings.INSTANCE.setVertexFormat(FormatAnalyzer.createFormat(true, true, true, true));
 	}
 
@@ -717,6 +726,11 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		onAmbienceProfileActivated(null);
 	}
 
+	/**
+	 * Called when this pipeline becomes the active ambience profile. Its pooled targets were last written by
+	 * another profile, so they are cleared and every history-dependent state (setup computes, previous-frame
+	 * matrices, SSBOs, Photon's cloud history) starts over.
+	 */
 	public void onAmbienceProfileActivated(@Nullable AmbienceSwitchTiming timing) {
 		if (ambiencePool == null) {
 			return;
@@ -724,24 +738,16 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 		runSetupComputesOnNextFrame = true;
 		renderTargets.resyncPooledTargetSizes();
-		// A cache-hit reactivation reuses a cached pipeline whose DH framebuffer may have been left with a
-		// stale/clobbered depth attachment. Force DH to re-bind its own depth next frame even if DH's
-		// depth-texture id is unchanged (otherwise reconnectDHTextures' storedDepthTex guard would skip it).
-		if (dhCompat != null) {
-			dhCompat.markDepthAttachmentDirty();
-		}
 		CameraUniforms.resetPreviousCameraPositions();
 		MatrixUniforms.resetPreviousMatrices();
-		ShaderStorageBufferHolder.ResetStats ssboResetStats = shaderStorageBufferHolder == null ? new ShaderStorageBufferHolder.ResetStats(0, 0) : shaderStorageBufferHolder.resetBuffers();
+		ShaderStorageBufferHolder.ResetStats ssboResetStats = shaderStorageBufferHolder == null
+			? new ShaderStorageBufferHolder.ResetStats(0, 0) : shaderStorageBufferHolder.resetBuffers();
 		ambiencePresentationMaskFrames = Math.max(ambiencePresentationMaskFrames, 1);
 		if (wynncraftPhotonShaderPack) {
 			ambiencePhotonCloudHistoryReseedFrames = Math.max(ambiencePhotonCloudHistoryReseedFrames, 1);
 		}
 		String mainTargetsBeforeClear = renderTargets.describeCreatedTargets();
 		String cloudTargetsBeforeClear = renderTargets.describeTargetPresence(8, 9, 10, 11, 12);
-		int createdTargetsBeforeClear = renderTargets.getCreatedTargetCount();
-		int fullClearPassesBeforeRebuild = clearPassesFull.size();
-		int clearPassesBeforeRebuild = clearPasses.size();
 
 		long phaseStartNanos = System.nanoTime();
 		renderTargets.forceFullClear();
@@ -754,22 +760,12 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		if (timing != null) {
 			timing.addRebuildMainClearPassesNanos(System.nanoTime() - phaseStartNanos);
 		}
-		String mainTargetsAfterClearPassRebuild = renderTargets.describeCreatedTargets();
-		String cloudTargetsAfterClearPassRebuild = renderTargets.describeTargetPresence(8, 9, 10, 11, 12);
-		int createdTargetsAfterClearPassRebuild = renderTargets.getCreatedTargetCount();
 
 		if (shadowRenderTargets != null) {
 			phaseStartNanos = System.nanoTime();
 			shadowRenderTargets.forceFullClear();
 			if (timing != null) {
 				timing.addForceShadowClearNanos(System.nanoTime() - phaseStartNanos);
-			}
-		}
-		if (shadowRenderer != null) {
-			phaseStartNanos = System.nanoTime();
-			shadowRenderer.refreshSamplingSettings();
-			if (timing != null) {
-				timing.addShadowSamplerRefreshNanos(System.nanoTime() - phaseStartNanos);
 			}
 		}
 
@@ -780,24 +776,20 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		}
 
 		WynncraftDebugLog.info("ambience-profile-activate-pool",
-			"Activated ambience pooled pipeline: poolResources={} poolBytes={} poolHits={} poolMisses={} poolReleases={} poolDestroyed={} sameShaderPack={} presentationMaskFrames={} photonCloudHistoryReseedFrames={} renderSun={} renderMoon={} renderStars={} renderSkyDisc={} sunPathRotation={} cloudSetting={} dhCloudSetting={} renderWeather={} renderWeatherParticles={} pack={} activeKey={} createdTargetsBeforeClear={} createdTargetsAfterClearPassRebuild={} clearPassesBeforeRebuild={}/{} clearPassesAfterRebuild={}/{} cloudTargetsBeforeClear={} cloudTargetsAfterClearPassRebuild={} mainTargetsBeforeClear={} mainTargetsAfterClearPassRebuild={} customImagesCleared={} customImagesSkipped={} ssboResetCount={} ssboResetBytes={} profilePressure={}",
+			"Activated ambience pooled pipeline: poolResources={} poolBytes={} poolHits={} poolMisses={} sameShaderPack={} presentationMaskFrames={} photonCloudHistoryReseedFrames={} pack={} activeKey={} mainTargetsBeforeClear={} cloudTargetsBeforeClear={} customImagesCleared={} customImagesSkipped={} ssboResetCount={} ssboResetBytes={} profilePressure={}",
 			ambiencePool.getResourceCount(), ambiencePool.getEstimatedBytes(), ambiencePool.getHits(), ambiencePool.getMisses(),
-			ambiencePool.getReleases(), ambiencePool.getDestroyedResources(), timing != null && timing.sameShaderPackAsPrevious(),
-			ambiencePresentationMaskFrames, ambiencePhotonCloudHistoryReseedFrames, shouldRenderSun, shouldRenderMoon, shouldRenderStars, shouldRenderSkyDisc, sunPathRotation,
-			cloudSetting, dhCloudSetting, shouldRenderWeather, shouldRenderWeatherParticles,
-			Iris.getCurrentPackName(), Iris.getActiveTransientShaderPackContextKey(),
-			createdTargetsBeforeClear, createdTargetsAfterClearPassRebuild, fullClearPassesBeforeRebuild, clearPassesBeforeRebuild,
-			clearPassesFull.size(), clearPasses.size(), cloudTargetsBeforeClear, cloudTargetsAfterClearPassRebuild,
-			mainTargetsBeforeClear, mainTargetsAfterClearPassRebuild, customImageReseedStats.cleared(), customImageReseedStats.skipped(),
-			ssboResetStats.count(), ssboResetStats.bytes(), getAmbienceProfilePressure());
+			timing != null && timing.sameShaderPackAsPrevious(), ambiencePresentationMaskFrames, ambiencePhotonCloudHistoryReseedFrames,
+			Iris.getCurrentPackName(), Iris.getActiveTransientShaderPackContextKey(), mainTargetsBeforeClear, cloudTargetsBeforeClear,
+			customImageReseedStats.cleared(), customImageReseedStats.skipped(), ssboResetStats.count(), ssboResetStats.bytes(),
+			getAmbienceProfilePressure());
 	}
 
 	private CustomImageReseedStats clearCustomImagesForAmbienceReseed() {
 		int cleared = 0;
 		int skipped = 0;
-		for (GlImage image : customImages) {
+		for (CustomImage image : customImages) {
 			if (image.isPooledView()) {
-				image.clearTexture();
+				image.clear();
 				cleared++;
 			} else {
 				skipped++;
@@ -812,9 +804,8 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		}
 
 		ambiencePhotonCloudHistoryReseedFrames--;
-		int clearedTextures = 0;
-		clearedTextures += renderTargets.clearTargetPairIfPresent(PHOTON_CLOUD_HISTORY_TARGET, PHOTON_CLOUD_HISTORY_NO_OCCLUSION_CLEAR);
-		clearedTextures += renderTargets.clearTargetPairIfPresent(PHOTON_CLOUD_DATA_TARGET, PHOTON_CLOUD_DATA_FAR_CLEAR);
+		int clearedTextures = renderTargets.clearTargetPairIfPresent(PHOTON_CLOUD_HISTORY_TARGET, PHOTON_CLOUD_HISTORY_NO_OCCLUSION_CLEAR)
+			+ renderTargets.clearTargetPairIfPresent(PHOTON_CLOUD_DATA_TARGET, PHOTON_CLOUD_DATA_FAR_CLEAR);
 
 		WynncraftDebugLog.info("ambience-photon-cloud-history-reseed",
 			"Reseeded Photon ambience cloud history: clearedTextures={} remainingFrames={} cloudTargets={} pack={} activeKey={}",
@@ -833,10 +824,29 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	private void rebuildMainClearPasses() {
 		this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
 		this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
-		this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true,
-			packDirectives.getRenderTargetDirectives());
-		this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false,
-			packDirectives.getRenderTargetDirectives());
+		this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, packDirectives.getRenderTargetDirectives());
+		this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, packDirectives.getRenderTargetDirectives());
+	}
+
+	private void runSetupComputes(String reason) {
+		boolean hasRun = false;
+		long setupStartNanos = System.nanoTime();
+
+		for (ComputeProgram program : setup) {
+			if (program != null) {
+				hasRun = true;
+				program.dispatch(1, 1);
+			}
+		}
+
+		if (hasRun && WynncraftDebugLog.shouldLog("ambience-setup-computes")) {
+			WynncraftDebugLog.info("ambience-setup-computes", "Ran setup computes for {} in {}us", reason,
+				(System.nanoTime() - setupStartNanos) / 1_000L);
+		}
+	}
+
+	public boolean shouldUseWynncraftFallbackVfxTranslucency() {
+		return wynncraftFallbackVfxTranslucency;
 	}
 
 	private ComputeProgram[] createShadowComputes(ComputeSource[] compute, ProgramSet programSet) {
@@ -845,23 +855,24 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			ComputeSource source = compute[i];
 			if (source == null || source.getSource().isEmpty()) {
 			} else {
-				ProgramBuilder builder;
+				ProgramSamplers builder;
+				ComputeProgram program;
 
 				try {
-					String transformed = TransformPatcher.patchCompute(source.getName(), source.getSource().orElse(null), TextureStage.GBUFFERS_AND_SHADOW, customTextureMap, getTextureOverrides(TextureStage.GBUFFERS_AND_SHADOW));
+					String transformed = TransformPatcher.patchCompute(source.getName(), source.getSource().orElse(null),
+						TextureStage.GBUFFERS_AND_SHADOW, customTextureMap, getTextureOverrides(TextureStage.GBUFFERS_AND_SHADOW));
 
-					ShaderPrinter.printProgram(source.getName()).addSource(PatchShaderType.COMPUTE, transformed).print();
-
-					builder = ProgramBuilder.beginCompute(source.getName(), transformed, IrisSamplers.WORLD_RESERVED_TEXTURE_UNITS);
+					program = new ComputeProgram(this.packSamplers, source.getName(), transformed);
+					builder = program.getSamplers();
 				} catch (ShaderCompileException e) {
 					throw e;
 				} catch (RuntimeException e) {
-					// TODO: Better error handling
+
 					throw new RuntimeException("Shader compilation failed for compute " + source.getName() + "!", e);
 				}
 
-				CommonUniforms.addDynamicUniforms(builder, FogMode.OFF);
-				customUniforms.assignTo(builder);
+				program.getUniforms().useFrameUniforms(this.frameUniforms);
+				CommonUniforms.addPassUniforms(program.getUniforms());
 
 				Supplier<ImmutableSet<Integer>> flipped;
 
@@ -869,9 +880,8 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 				TextureStage textureStage = TextureStage.GBUFFERS_AND_SHADOW;
 
-				ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor =
-					ProgramSamplers.customTextureSamplerInterceptor(builder,
-						customTextureManager.getCustomTextureIdMap(textureStage));
+				CustomTextureSamplerInterceptor customTextureSamplerInterceptor = new CustomTextureSamplerInterceptor(builder,
+					customTextureManager.getCustomTextureIdMap(textureStage));
 
 				IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, false, this);
 				IrisSamplers.addCustomTextures(builder, customTextureManager.getIrisCustomTextures());
@@ -885,19 +895,19 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 				if (IrisSamplers.hasShadowSamplers(customTextureSamplerInterceptor)) {
 					if (shadowRenderTargets != null) {
-						IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, shadowRenderTargets, null, separateHardwareSamplers);
+						IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, shadowRenderTargets, null,
+							separateHardwareSamplers);
 						IrisImages.addShadowColorImages(builder, shadowRenderTargets, null);
 					}
 				}
 
-				programs[i] = builder.buildCompute();
+				builder.finish();
+				programs[i] = program;
 
-				this.customUniforms.mapholderToPass(builder, programs[i]);
-
-				programs[i].setWorkGroupInfo(source.getWorkGroupRelative(), source.getWorkGroups(), FilledIndirectPointer.basedOff(shaderStorageBufferHolder, source.getIndirectPointer()));
+				programs[i].setWorkGroupInfo(source.getWorkGroupRelative(), source.getWorkGroups(),
+					FilledIndirectPointer.basedOff(shaderStorageBufferHolder, source.getIndirectPointer()));
 			}
 		}
-
 
 		return programs;
 	}
@@ -908,21 +918,22 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			ComputeSource source = compute[i];
 			if (source == null || source.getSource().isEmpty()) {
 			} else {
-				ProgramBuilder builder;
+				ProgramSamplers builder;
+				ComputeProgram program;
 
 				try {
-					String transformed = TransformPatcher.patchCompute(source.getName(), source.getSource().orElse(null), stage, customTextureMap, getTextureOverrides(stage));
+					String transformed = TransformPatcher.patchCompute(source.getName(), source.getSource().orElse(null), stage,
+						customTextureMap, getTextureOverrides(stage));
 
-					ShaderPrinter.printProgram(source.getName()).addSource(PatchShaderType.COMPUTE, transformed).print();
-
-					builder = ProgramBuilder.beginCompute(source.getName(), transformed, IrisSamplers.COMPOSITE_RESERVED_TEXTURE_UNITS);
+					program = new ComputeProgram(this.packSamplers, source.getName(), transformed);
+					builder = program.getSamplers();
 				} catch (RuntimeException e) {
-					// TODO: Better error handling
+
 					throw new RuntimeException("Shader compilation failed for setup compute " + source.getName() + "!", e);
 				}
 
-				CommonUniforms.addDynamicUniforms(builder, FogMode.OFF);
-				customUniforms.assignTo(builder);
+				program.getUniforms().useFrameUniforms(this.frameUniforms);
+				CommonUniforms.addPassUniforms(program.getUniforms());
 
 				ImmutableSet<Integer> empty = ImmutableSet.of();
 				Supplier<ImmutableSet<Integer>> flipped;
@@ -931,11 +942,10 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 				TextureStage textureStage = TextureStage.SETUP;
 
-				ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor =
-					ProgramSamplers.customTextureSamplerInterceptor(builder,
-						customTextureManager.getCustomTextureIdMap(textureStage));
+				CustomTextureSamplerInterceptor customTextureSamplerInterceptor = new CustomTextureSamplerInterceptor(builder,
+					customTextureManager.getCustomTextureIdMap(textureStage));
 
-				IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, true, this);
+				IrisSamplers.addRenderTargetSamplers(customTextureSamplerInterceptor, flipped, renderTargets, true, this, RenderTargetMipmapState.BASE);
 				IrisSamplers.addCustomTextures(builder, customTextureManager.getIrisCustomTextures());
 				IrisSamplers.addCompositeSamplers(builder, renderTargets);
 				IrisSamplers.addCustomImages(customTextureSamplerInterceptor, customImages);
@@ -946,20 +956,19 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 				if (IrisSamplers.hasShadowSamplers(customTextureSamplerInterceptor)) {
 					if (shadowRenderTargets != null) {
-						IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, shadowRenderTargets, null, separateHardwareSamplers);
+						IrisSamplers.addShadowSamplers(customTextureSamplerInterceptor, shadowRenderTargets, null,
+							separateHardwareSamplers);
 						IrisImages.addShadowColorImages(builder, shadowRenderTargets, null);
 					}
 				}
 
+				builder.finish();
+				programs[i] = program;
 
-				programs[i] = builder.buildCompute();
-
-				this.customUniforms.mapholderToPass(builder, programs[i]);
-
-				programs[i].setWorkGroupInfo(source.getWorkGroupRelative(), source.getWorkGroups(), FilledIndirectPointer.basedOff(shaderStorageBufferHolder, source.getIndirectPointer()));
+				programs[i].setWorkGroupInfo(source.getWorkGroupRelative(), source.getWorkGroups(),
+					FilledIndirectPointer.basedOff(shaderStorageBufferHolder, source.getIndirectPointer()));
 			}
 		}
-
 
 		return programs;
 	}
@@ -978,142 +987,83 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		return customTextureManager.getCustomTextureIdMap(stage).keySet();
 	}
 
-	public boolean shouldUseWynncraftFallbackVfxTranslucency() {
-		return wynncraftFallbackVfxTranslucency;
-	}
-
 	@Override
 	public Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> getTextureMap() {
 		return customTextureMap;
 	}
 
 	private ShaderSupplier createShader(String name, ShaderKey key, ProgramSource source, ProgramId programId, AlphaTest fallbackAlpha,
-                                        VertexFormat vertexFormat, FogMode fogMode,
-                                        boolean isIntensity, boolean isFullbright, boolean isGlint, boolean isText, boolean isIE, Patch patch) throws IOException {
-		int[] drawBuffers = source.getDirectives().getDrawBuffers();
-		GlFramebuffer beforeTranslucent = renderTargets.createGbufferFramebuffer(flippedAfterPrepare, drawBuffers);
-		GlFramebuffer afterTranslucent = renderTargets.createGbufferFramebuffer(flippedAfterTranslucent, drawBuffers);
-		trackGbufferFramebuffer(beforeTranslucent, flippedAfterPrepare, drawBuffers);
-		trackGbufferFramebuffer(afterTranslucent, flippedAfterTranslucent, drawBuffers);
+		VertexFormat vertexFormat, FogMode fogMode, boolean isIntensity, boolean isFullbright, boolean isGlint, boolean isText,
+		boolean isIE, Patch patch) throws IOException {
 		boolean isLines = programId == ProgramId.Line && resolver.has(ProgramId.Line);
-
 
 		ShaderAttributeInputs inputs = new ShaderAttributeInputs(vertexFormat, isFullbright, isLines, isGlint, isText, isIE);
 
-		Supplier<ImmutableSet<Integer>> flipped =
-			() -> isBeforeTranslucent ? flippedAfterPrepare : flippedAfterTranslucent;
+		Supplier<ImmutableSet<Integer>> flipped = () -> isBeforeTranslucent ? flippedAfterPrepare : flippedAfterTranslucent;
 
-
-		ShaderSupplier extendedShader = ShaderCreator.create(this, name, key, source, programId, beforeTranslucent, afterTranslucent,
-			fallbackAlpha, vertexFormat, inputs, updateNotifier, this, flipped, fogMode, isIntensity, isFullbright, false, isLines, customUniforms, patch);
+		ShaderSupplier extendedShader = ShaderCreator.create(this, name, key, source, programId, fallbackAlpha, vertexFormat, inputs,
+			this.updateNotifier, this, flipped, fogMode, isIntensity, isFullbright, false, isLines, this.customUniforms, patch);
 
 		return extendedShader;
 	}
 
 	private ShaderSupplier createFallbackShader(String name, ShaderKey key) throws IOException {
-		boolean wynncraftVfxFallbackKey = key == ShaderKey.WYNNCRAFT_VFX_TRANSLUCENT;
-		boolean photonVfxLayer = wynncraftVfxFallbackKey
-			&& wynncraftFallbackVfxTranslucency
-			&& renderTargets.getRenderTargetCount() > WYNNCRAFT_PHOTON_VFX_TRANSLUCENT_BUFFER;
+		boolean photonVfxLayer = key == ShaderKey.WYNNCRAFT_VFX_TRANSLUCENT && this.wynncraftFallbackVfxTranslucency
+			&& this.renderTargets.getRenderTargetCount() > WYNNCRAFT_PHOTON_VFX_TRANSLUCENT_BUFFER;
 		int[] drawBuffers = photonVfxLayer ? WYNNCRAFT_PHOTON_VFX_DRAW_BUFFER : MAIN_COLOR_DRAW_BUFFER;
 		BlendModeOverride blendModeOverride = photonVfxLayer ? WYNNCRAFT_PHOTON_VFX_BLEND : null;
-		GlFramebuffer beforeTranslucent = renderTargets.createGbufferFramebuffer(flippedAfterPrepare, drawBuffers);
-		GlFramebuffer afterTranslucent = renderTargets.createGbufferFramebuffer(flippedAfterTranslucent, drawBuffers);
-		trackGbufferFramebuffer(beforeTranslucent, flippedAfterPrepare, drawBuffers);
-		trackGbufferFramebuffer(afterTranslucent, flippedAfterTranslucent, drawBuffers);
 
-		ShaderSupplier shader = ShaderCreator.createFallback(name, key, beforeTranslucent, afterTranslucent,
-			key.getAlphaTest(), key.getVertexFormat(), blendModeOverride, this, key.getFogMode(),
-			key.hasDiffuseLighting(), key.isGlint(), key.isText(), key.isIntensity(), key.shouldIgnoreLightmap(),
-			photonVfxLayer);
-
-		return shader;
+		return ShaderCreator.createFallback(name, key, key.getAlphaTest(), key.getVertexFormat(), blendModeOverride, this,
+			key.getFogMode(), key.hasDiffuseLighting(), key.isGlint(), key.isText(), key.isIntensity(),
+			key.shouldIgnoreLightmap(), photonVfxLayer, drawBuffers);
 	}
 
-	private void trackGbufferFramebuffer(GlFramebuffer framebuffer, ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
-		if (ambiencePool != null) {
-			gbufferFramebuffers.add(new GbufferFramebufferBinding(framebuffer, stageWritesToAlt, drawBuffers.clone()));
-		}
-	}
-
-	private void trackDHFramebuffer(GlFramebuffer framebuffer, ImmutableSet<Integer> stageWritesToAlt, int[] drawBuffers) {
-		if (ambiencePool != null) {
-			dhFramebuffers.add(new GbufferFramebufferBinding(framebuffer, stageWritesToAlt, drawBuffers.clone()));
-		}
-	}
-
-	private void refreshPooledFramebufferAttachments() {
-		for (GbufferFramebufferBinding binding : gbufferFramebuffers) {
-			renderTargets.refreshGbufferFramebuffer(binding.framebuffer(), binding.stageWritesToAlt(), binding.drawBuffers());
-		}
-
-
-		int defaultTex = packDirectives.getFallbackTex();
-		renderTargets.refreshGbufferFramebuffer(defaultFB, flippedAfterPrepare, new int[]{defaultTex});
-		renderTargets.refreshGbufferFramebuffer(defaultFBAlt, flippedAfterTranslucent, new int[]{defaultTex});
-
-		if (voxyEntityDepthClear != null) {
-			voxyEntityDepthClear.refreshFramebufferAttachments();
-		}
-
-		// DH framebuffers: re-point their pooled color attachments only. Their depth belongs to Distant
-		// Horizons (not Minecraft), so we use the color-only refresh and then ask DH to re-bind its own
-		// depth next frame (reconnectDHTextures) — otherwise the swapped pooled textures would leave DH
-		// drawing into stale color buffers and against the wrong depth.
-		if (!dhFramebuffers.isEmpty()) {
-			for (GbufferFramebufferBinding binding : dhFramebuffers) {
-				renderTargets.refreshDHFramebuffer(binding.framebuffer(), binding.stageWritesToAlt(), binding.drawBuffers());
-			}
-			if (dhCompat != null) {
-				dhCompat.markDepthAttachmentDirty();
-			}
-		}
-	}
-
-	private record GbufferFramebufferBinding(GlFramebuffer framebuffer, ImmutableSet<Integer> stageWritesToAlt,
-											 int[] drawBuffers) {
-	}
-
-	private ShaderSupplier createShadowShader(String name, Optional<ProgramSource> source, ShaderKey key, Patch patchType) throws IOException {
+	private ShaderSupplier createShadowShader(String name, Optional<ProgramSource> source, ShaderKey key,
+		Patch patchType) throws IOException {
 		if (source.isEmpty()) {
 			return createFallbackShadowShader(name, key);
 		}
 
-		return createShadowShader(name, key, source.get(), key.getProgram(), key.getAlphaTest(), key.getVertexFormat(),
-			key.isIntensity(), key.shouldIgnoreLightmap(), key.isText(), false, patchType);
+		return createShadowShader(name, key, source.get(), key.getProgram(), key.getAlphaTest(), key.getVertexFormat(), key.isIntensity(),
+			key.shouldIgnoreLightmap(), key.isText(), false, patchType);
 	}
 
 	private ShaderSupplier createFallbackShadowShader(String name, ShaderKey key) throws IOException {
-		ShaderSupplier shader = ShaderCreator.createFallbackShadow(name, key, shadowTargetsSupplier,
-			key.getAlphaTest(), key.getVertexFormat(), BlendModeOverride.OFF, this, key.getFogMode(),
-			key.hasDiffuseLighting(), key.isGlint(), key.isText(), key.isIntensity(), key.shouldIgnoreLightmap());
+		ShaderSupplier shader = ShaderCreator.createFallbackShadow(name, key, shadowTargetsSupplier, key.getAlphaTest(),
+			key.getVertexFormat(), BlendModeOverride.OFF, this, key.getFogMode(), key.hasDiffuseLighting(), key.isGlint(),
+			key.isText(), key.isIntensity(), key.shouldIgnoreLightmap());
 
 		return shader;
 	}
 
-	private ShaderSupplier createShadowShader(String name, ShaderKey key, ProgramSource source, ProgramId programId, AlphaTest fallbackAlpha,
-                                              VertexFormat vertexFormat, boolean isIntensity, boolean isFullbright, boolean isText, boolean isIE, Patch patchType) throws IOException {
+	private ShaderSupplier createShadowShader(String name, ShaderKey key, ProgramSource source, ProgramId programId,
+		AlphaTest fallbackAlpha, VertexFormat vertexFormat, boolean isIntensity, boolean isFullbright, boolean isText, boolean isIE,
+		Patch patchType) throws IOException {
 		boolean isLines = programId == ProgramId.Line && resolver.has(ProgramId.Line);
 
 		ShaderAttributeInputs inputs = new ShaderAttributeInputs(vertexFormat, isFullbright, isLines, false, isText, isIE);
 
 		Supplier<ImmutableSet<Integer>> flipped = () -> flippedBeforeShadow;
 
-		ShaderSupplier extendedShader = ShaderCreator.createShadow(this, name, key, source, programId, shadowTargetsSupplier,
-			fallbackAlpha, vertexFormat, inputs, updateNotifier, this, flipped, FogMode.PER_VERTEX, isIntensity, isFullbright, true, isLines, customUniforms, patchType);
+		ShaderSupplier extendedShader = ShaderCreator.createShadow(this, name, key, source, programId, shadowTargetsSupplier, fallbackAlpha,
+			vertexFormat, inputs, updateNotifier, this, flipped, FogMode.PER_VERTEX, isIntensity, isFullbright, true, isLines,
+			customUniforms, patchType);
 
 		return extendedShader;
 	}
 
 	public void addGbufferOrShadowSamplers(SamplerHolder samplers, ImageHolder images, Supplier<ImmutableSet<Integer>> flipped,
-										   boolean isShadowPass, boolean hasTexture, boolean hasLightmap, boolean hasOverlay) {
+		boolean isShadowPass, boolean hasTexture, boolean hasLightmap, boolean hasOverlay, WorldRenderTargets.Phase phase) {
 		TextureStage textureStage = TextureStage.GBUFFERS_AND_SHADOW;
 
-		ProgramSamplers.CustomTextureSamplerInterceptor samplerHolder =
-			ProgramSamplers.customTextureSamplerInterceptor(samplers,
-				customTextureManager.getCustomTextureIdMap().getOrDefault(textureStage, Object2ObjectMaps.emptyMap()));
+		CustomTextureSamplerInterceptor samplerHolder = new CustomTextureSamplerInterceptor(samplers,
+			customTextureManager.getCustomTextureIdMap().getOrDefault(textureStage, Object2ObjectMaps.emptyMap()));
 
-		IrisSamplers.addRenderTargetSamplers(samplerHolder, flipped, renderTargets, false, this);
+		IrisSamplers.addRenderTargetSamplers(samplerHolder, flipped, renderTargets, false, this, switch (phase) {
+			case SHADOW -> this.mipmapsBeforeShadow;
+			case OPAQUE -> this.mipmapsAfterPrepare;
+			case TRANSLUCENT -> this.mipmapsAfterTranslucent;
+		});
 		IrisSamplers.addCustomTextures(samplerHolder, customTextureManager.getIrisCustomTextures());
 		IrisImages.addRenderTargetImages(images, flipped, renderTargets);
 		IrisImages.addCustomImages(images, customImages);
@@ -1122,7 +1072,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			shouldBindPBR = IrisSamplers.hasPBRSamplers(samplerHolder);
 		}
 
-		IrisSamplers.addLevelSamplers(samplers, this, whitePixel, hasTexture, hasLightmap, hasOverlay);
+		IrisSamplers.addLevelSamplers(samplerHolder, this, this.whitePixel, hasTexture, hasLightmap, hasOverlay);
 		IrisSamplers.addWorldDepthSamplers(samplerHolder, this.renderTargets);
 		IrisSamplers.addNoiseSampler(samplerHolder, this.customTextureManager.getNoiseTexture());
 		IrisSamplers.addCustomImages(samplerHolder, customImages);
@@ -1135,8 +1085,6 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			IrisImages.addShadowColorImages(images, shadowTargetsSupplier.get(), null);
 		}
 	}
-
-	private boolean shouldRemovePhase = false;
 
 	@Override
 	public WorldRenderingPhase getPhase() {
@@ -1153,18 +1101,13 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		return phase;
 	}
 
-	public void removePhaseIfNeeded() {
-		if (shouldRemovePhase) {
-			phase = WorldRenderingPhase.NONE;
-			shouldRemovePhase = false;
-			GLDebug.popGroup();
-		}
-	}
-
 	@Override
 	public void setPhase(WorldRenderingPhase phase) {
 		if (phase == WorldRenderingPhase.NONE) {
-			if (shouldRemovePhase) GLDebug.popGroup();
+			if (this.shouldRemovePhase) {
+				GLDebug.popGroup();
+			}
+
 			shouldRemovePhase = true;
 			return;
 		} else {
@@ -1177,13 +1120,22 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		GLDebug.popGroup();
 		if (phase != WorldRenderingPhase.NONE && phase != WorldRenderingPhase.TERRAIN_CUTOUT && phase != WorldRenderingPhase.TERRAIN_CUTOUT_MIPPED && phase != WorldRenderingPhase.TRIPWIRE) {
 			if (ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
-				GLDebug.pushGroup(phase.ordinal(), "Shadow " + StringUtils.capitalize(phase.name().toLowerCase(Locale.ROOT).replace("_", " ")));
+				GLDebug.pushGroup(phase.ordinal(),
+					"Shadow " + StringUtils.capitalize(phase.name().toLowerCase(Locale.ROOT).replace("_", " ")));
 			} else {
 				GLDebug.pushGroup(phase.ordinal(), StringUtils.capitalize(phase.name().toLowerCase(Locale.ROOT).replace("_", " ")));
 			}
 		}
 		this.phase = phase;
 		GbufferPrograms.runPhaseChangeNotifier();
+	}
+
+	public void removePhaseIfNeeded() {
+		if (shouldRemovePhase) {
+			phase = WorldRenderingPhase.NONE;
+			shouldRemovePhase = false;
+			GLDebug.popGroup();
+		}
 	}
 
 	@Override
@@ -1194,7 +1146,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 	@Override
 	public int getCurrentNormalTexture() {
-		return currentNormalTexture == null ? 0 : currentNormalTexture.getTexture().iris$getGlId();
+		return this.currentNormalTexture == null ? 0 : TextureTracker.INSTANCE.identity(this.currentNormalTexture.textureView().texture());
 	}
 
 	public GlSampler getNormalSampler() {
@@ -1207,55 +1159,68 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 	@Override
 	public int getCurrentSpecularTexture() {
-		return currentSpecularTexture == null ? 0 : currentSpecularTexture.getTexture().iris$getGlId();
+		return this.currentSpecularTexture == null ? 0 : TextureTracker.INSTANCE.identity(this.currentSpecularTexture.textureView().texture());
 	}
 
 	@Override
 	public void onSetAlbedoTex(GpuTextureView id) {
 		if (id != null) {
-			albedoTex = id.texture().iris$getGlId();
-			int maxAnisotropy = Minecraft.getInstance().options.textureFiltering().get() == TextureFilteringMethod.ANISOTROPIC
-				? Minecraft.getInstance().options.maxAnisotropyValue()
-				: 1;
+			TextureTracker.INSTANCE.bindTexture(id.texture());
+			this.albedoTex = TextureTracker.INSTANCE.identity(id.texture());
+			int maxAnisotropy = Minecraft.getInstance().options.textureFiltering()
+				.get() == TextureFilteringMethod.ANISOTROPIC ? Minecraft.getInstance().options.maxAnisotropyValue() : 1;
 			if (shouldBindPBR && isRenderingWorld) {
-				PBRTextureHolder pbrHolder = PBRTextureManager.INSTANCE.getOrLoadHolder(id.texture().iris$getGlId());
+				PBRTextureHolder pbrHolder = PBRTextureManager.INSTANCE.getOrLoadHolder(id.texture());
 				currentNormalTexture = pbrHolder.normalTexture();
 				currentSpecularTexture = pbrHolder.specularTexture();
 
 				TextureFormat textureFormat = TextureFormatLoader.getFormat();
-				if (textureFormat != null) {
-					this.normalSampler = textureFormat.canInterpolateValues(PBRType.NORMAL) ? IrisSamplers.getTerrainCacheIris(maxAnisotropy) : GlSampler.MIPPED_NEAREST_NEAREST;
-					this.specularSampler = textureFormat.canInterpolateValues(PBRType.SPECULAR) ? IrisSamplers.getTerrainCacheIris(maxAnisotropy) : GlSampler.MIPPED_NEAREST_NEAREST;
-				} else {
-					this.normalSampler = IrisSamplers.getTerrainCacheIris(maxAnisotropy);
-					this.specularSampler = IrisSamplers.getTerrainCacheIris(maxAnisotropy);
-				}
+				this.normalSampler = this.specularSampler = GlSampler.MIPPED_NEAREST_NEAREST;
+				this.normalNativeSampler = textureFormat == null || textureFormat.canInterpolateValues(
+					PBRType.NORMAL) ? IrisSamplers.getTerrainCache(maxAnisotropy) : null;
+				this.specularNativeSampler = textureFormat == null || textureFormat.canInterpolateValues(
+					PBRType.SPECULAR) ? IrisSamplers.getTerrainCache(maxAnisotropy) : null;
 
 				PBRTextureManager.notifyPBRTexturesChanged();
 			}
 		}
 	}
 
+	private void preparePipelines() {
+		if (GraphicsBackend.isVulkan() && this.pipelineVersion != IrisPipelines.getVersion()) {
+			this.pipelineVersion = IrisPipelines.getVersion();
+			IrisPipelines.preparePipelines(this, this.shaderMap);
+		}
+	}
+
 	@Override
 	public void beginLevelRendering() {
+		this.preparePipelines();
 
 		isRenderingWorld = true;
 
 		if (!initializedBlockIds) {
 			WorldRenderingSettings.INSTANCE.setBlockStateIds(
 				BlockMaterialMapping.createBlockStateIdMap(pack.getIdMap().getBlockProperties(), pack.getIdMap().getTagEntries()));
-			WorldRenderingSettings.INSTANCE.setBlockTypeIds(BlockMaterialMapping.createBlockTypeMap(pack.getIdMap().getBlockRenderTypeMap()));
+			WorldRenderingSettings.INSTANCE.setBlockTypeIds(
+				BlockMaterialMapping.createBlockTypeMap(pack.getIdMap().getBlockRenderTypeMap()));
 			Minecraft.getInstance().levelExtractor.allChanged();
 			initializedBlockIds = true;
 		}
 
-		// Make sure we're using texture unit 0 for this.
-		GlStateManager._activeTexture(GL15C.GL_TEXTURE0);
+		this.currentNormalTexture = null;
+		this.currentSpecularTexture = null;
+		PBRTextureManager.INSTANCE.onNewFrame();
+
+		this.updateNotifier.onNewFrame();
+
+		this.customUniforms.update();
+		this.packSamplers.beginFrame(this.frameUniforms.beginFrame());
 		Vector4f emptyClearColor = new Vector4f(1.0F);
 
 		GLDebug.pushGroup(100, "Clear textures");
 
-		clearImages.forEach(ImageClearPass::execute);
+		this.clearImages.forEach(CustomImage::clear);
 
 		if (shadowRenderTargets != null) {
 			if (packDirectives.getShadowDirectives().isShadowEnabled() == OptionalBoolean.FALSE) {
@@ -1263,20 +1228,16 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 					this.shadowClearPasses = ClearPassCreator.createShadowClearPasses(shadowRenderTargets, false, shadowDirectives);
 					this.shadowClearPassesFull = ClearPassCreator.createShadowClearPasses(shadowRenderTargets, true, shadowDirectives);
 					shadowRenderTargets.onFullClear();
-					for (ClearPass clearPass : shadowClearPassesFull) {
-						clearPass.execute(emptyClearColor);
-					}
+					ClearPass.executeAll(shadowClearPassesFull, emptyClearColor);
 				}
 			} else {
-				// Clear depth first, regardless of any color clearing.
-                RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(shadowRenderTargets.getDepthTexture(), 1.0f);
+
+				RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(this.shadowRenderTargets.getDepthTexture(), 1.0f);
 
 				ImmutableList<ClearPass> passes;
 
 				for (ComputeProgram computeProgram : shadowComputes) {
 					if (computeProgram != null) {
-						computeProgram.use();
-						customUniforms.push(computeProgram);
 						computeProgram.dispatch(shadowMapResolution, shadowMapResolution);
 					}
 				}
@@ -1290,36 +1251,23 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 					passes = shadowClearPasses;
 				}
 
-				for (ClearPass clearPass : passes) {
-					clearPass.execute(emptyClearColor);
-				}
+				ClearPass.executeAll(passes, emptyClearColor);
 			}
 		}
-
-		PBRTextureManager.INSTANCE.onNewFrame();
-
-		// NB: execute this before resizing / clearing so that the center depth sample is retrieved properly.
-		updateNotifier.onNewFrame();
-
-		// Update custom uniforms
-		this.customUniforms.update();
 
 		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 
 		GpuTexture depthTexture = main.getDepthTexture();
-		DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromGlEnumOrDefault(GlConst.toGlInternalId(main.getDepthTexture().getFormat()));
+		DepthBufferFormat depthBufferFormat = DepthBufferFormat.fromMojang(depthTexture.getFormat());
 
-		boolean changed = renderTargets.resizeIfNeeded(((Blaze3dRenderTargetExt) main).iris$getDepthBufferVersion(), depthTexture, main.width,
-			main.height, depthBufferFormat, packDirectives);
+		boolean changed = renderTargets.resizeIfNeeded(((Blaze3dRenderTargetExt) main).iris$getDepthBufferVersion(), depthTexture,
+			main.width, main.height, depthBufferFormat, packDirectives);
 
 		if (changed) {
 			if (ambiencePool != null) {
-				refreshPooledFramebufferAttachments();
-				// A pooled resize recreates the pooled render targets — including Photon's clear=false temporal
-				// cloud-history buffers (colortex 11/12), which come back uninitialized (→ white sky) — and it
-				// invalidates the previous-frame reprojection history (→ terrain smears as the camera moves). An
-				// ambience *switch* already runs this cleanup after swapping the pooled targets; a plain *resize*
-				// did not. Mirror it: reseed the cloud history next frame and reset the reprojection baseline.
+				// A resize reallocates the pooled targets, including Photon's clear=false cloud history (colortex
+				// 11/12, white sky until reseeded), and invalidates the reprojection history (terrain smears).
+				// An ambience switch already runs this cleanup; a plain resize must too.
 				if (wynncraftPhotonShaderPack) {
 					ambiencePhotonCloudHistoryReseedFrames = Math.max(ambiencePhotonCloudHistoryReseedFrames, 1);
 				}
@@ -1337,23 +1285,11 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 			customImages.forEach(image -> image.updateNewSize(main.width, main.height));
 
-			if (wynncraftBiomeFogRenderer != null) {
-				wynncraftBiomeFogRenderer.rebuild(main.width, main.height);
-			}
-			if (wynncraftSkyboxRenderer != null) {
-				wynncraftSkyboxRenderer.rebuild(main.width, main.height);
-			}
-			if (wynncraftTransitionRenderer != null) {
-				wynncraftTransitionRenderer.rebuild(main.width, main.height);
-			}
-
 			this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
 			this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
 
-			this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true,
-				packDirectives.getRenderTargetDirectives());
-			this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false,
-				packDirectives.getRenderTargetDirectives());
+			this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, packDirectives.getRenderTargetDirectives());
+			this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, packDirectives.getRenderTargetDirectives());
 		}
 
 		if (changed || IrisVideoSettings.colorSpace != currentColorSpace) {
@@ -1372,31 +1308,18 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 		Vector3d fogColor3 = CapturedRenderingState.INSTANCE.getFogColor();
 
-		// NB: The alpha value must be 1.0 here, or else you will get a bunch of bugs. Sildur's Vibrant Shaders
-		//     will give you pink reflections and other weirdness if this is zero.
 		Vector4f fogColor = new Vector4f((float) fogColor3.x, (float) fogColor3.y, (float) fogColor3.z, 1.0F);
 
-		for (ClearPass clearPass : passes) {
-			clearPass.execute(fogColor);
-		}
+		ClearPass.executeAll(passes, fogColor);
 
 		reseedPhotonCloudHistoryAfterAmbienceClear();
 
 		GLDebug.popGroup();
 
-		// Make sure to switch back to the main framebuffer. If we forget to do this then our alt buffers might be
-		// cleared to the fog color, which absolutely is not what we want!
-		//
-		// If we forget to do this, then weird lines appear at the top of the screen and the right of the screen
-		// on Sildur's Vibrant Shaders.
-		Minecraft.getInstance().gameRenderer.mainRenderTarget().iris$bindFramebuffer();
 		isMainBound = true;
 
-		boolean shouldRunSetupComputes = changed || runSetupComputesOnNextFrame;
-		if (shouldRunSetupComputes) {
-			String setupReason = changed
-				? (runSetupComputesOnNextFrame ? "resize+ambience-activation" : "resize")
-				: "ambience-activation";
+		if (changed || runSetupComputesOnNextFrame) {
+			String setupReason = changed ? (runSetupComputesOnNextFrame ? "resize+ambience-activation" : "resize") : "ambience-activation";
 			runSetupComputesOnNextFrame = false;
 			runSetupComputes(setupReason);
 		}
@@ -1404,27 +1327,6 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		beginRenderer.renderAll();
 
 		isBeforeTranslucent = true;
-	}
-
-	private void runSetupComputes(String reason) {
-		boolean hasRun = false;
-		long setupStartNanos = System.nanoTime();
-
-		for (ComputeProgram program : setup) {
-			if (program != null) {
-				hasRun = true;
-				program.use();
-				program.dispatch(1, 1);
-			}
-		}
-
-		if (hasRun) {
-			ComputeProgram.unbind();
-			if (WynncraftDebugLog.shouldLog("ambience-setup-computes")) {
-				WynncraftDebugLog.info("ambience-setup-computes",
-					"Ran setup computes for {} in {}us", reason, (System.nanoTime() - setupStartNanos) / 1_000L);
-			}
-		}
 	}
 
 	@Override
@@ -1436,36 +1338,12 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		prepareRenderer.renderAll();
 	}
 
-	// Skybox fog color override: when non-null, MixinFogRenderer uses this instead of vanilla.
-	// Set at end of each frame based on active skybox state. Affects shader pack fog + reflections.
-	// Blended with vanilla fog using skyboxFadeOpacity for smooth transitions.
-	public static float[] skyboxFogColor = null;
-	public static float skyboxFogBlendFactor = 0.0f;
-
-	// Biome fog: set by MixinFogRenderer when player is in mushroom_fields (Mist Woods).
-	// Read by finalizeLevelRendering() to drive post-process fog pass.
-	public static volatile boolean biomeFogActive = false;
-	public static volatile float biomeFogStart = 0.0f;
-	public static volatile float biomeFogEnd = 0.0f;
-	private float biomeFogOpacity = 0.0f;
-
-	private static final float[][] SKYBOX_FOG_COLORS = {
-		null,                          // 0: unused
-		null,                          // 1: Memory Mist — light, no darkening
-		null,                          // 2: Memory Fog — light, no darkening
-		{0.05f, 0.05f, 0.05f},        // 3: Stormy — near-black
-		{0.10f, 0.02f, 0.02f},        // 4: War Surface — dark red
-		{0.05f, 0.05f, 0.05f},        // 5: War Heights — near-black
-		null,                          // 6: Light — bright, no darkening
-		{0.08f, 0.02f, 0.02f},        // 7: Red Lightning — dark red
-	};
-
 	@Override
 	public void addDebugText(DebugScreenDisplayer messages) {
 		if (this.shadowRenderer != null) {
 			shadowRenderer.addDebugText(messages);
 		} else {
-			messages.addLine("[Iris] Shadow Maps: not used by shader pack");
+			messages.addToGroup(ShadowRenderer.DEBUG_GROUP, "[Iris] Shadow Maps: not used by shader pack");
 		}
 	}
 
@@ -1478,8 +1356,6 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	public void beginHand() {
 		centerDepthSampler.sampleCenterDepth();
 
-		// We need to copy the current depth texture so that depthtex2 can contain the depth values for
-		// all non-translucent content excluding the hand, as required.
 		renderTargets.copyPreHandDepth();
 	}
 
@@ -1493,271 +1369,174 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 		isBeforeTranslucent = false;
 
-		// We need to copy the current depth texture so that depthtex1 can contain the depth values for
-		// all non-translucent content, as required.
 		renderTargets.copyPreTranslucentDepth();
-
-		// If Voxy is integrated and the pack declares aux translucent targets,
-		// clear those targets at pixels where vanilla opaque geometry occludes
-		// the LOD water. Must run after copyPreTranslucentDepth (so depthtex1
-		// is fresh with entity depth) and before deferredRenderer.renderAll
-		// (so the composite sees the cleared buffers).
-		if (voxyEntityDepthClear != null) {
-			voxyEntityDepthClear.render();
-		}
 
 		deferredRenderer.renderAll();
 
-		// Paint the Wynncraft procedural skybox into the color buffer BEFORE translucents
-		// run. This makes translucent VFX display entities (rifts, memory-mist volumes,
-		// etc.) blend over the painted skybox during the translucent pass, exactly like
-		// Wynncraft RP where the skybox entity is itself a translucent draw. Running this
-		// after beginTranslucents's earlier late post-process caused large VFX to be
-		// wiped out: translucents don't write depth, so their pixels stayed at clear
-		// depth and got overwritten as sky.
-		if (wynncraftSkyboxRenderer != null && displayedSkyboxId > 0 && skyboxFadeOpacity > 0.001f) {
-			com.mojang.blaze3d.pipeline.RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-			int dhDepthTex = dhCompat != null ? dhCompat.getDepthTex() : 0;
-			int voxyDepthTex = voxyLodDepth != null ? voxyLodDepth.currentDepthTexId() : 0;
-			wynncraftSkyboxRenderer.renderSkyPaint(
-				main.getDepthTexture().iris$getGlId(),
-				(GlTexture) main.getColorTexture(),
-				computeWynncraftGameTime(),
-				skyboxFadeOpacity,
-				displayedSkyboxId,
-				dhDepthTex,
-				voxyDepthTex);
+		// Paint the Wynncraft procedural skybox BEFORE translucents, so translucent VFX display entities (rifts,
+		// memory-mist volumes) blend over it like in the Wynncraft resource pack, where the skybox entity is itself
+		// a translucent draw. Painting later wiped large VFX out: translucents don't write depth, so their pixels
+		// still read as sky.
+		if (displayedSkyboxId > 0 && skyboxFadeOpacity > 0.001f) {
+			RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+			wynncraftSkyboxRenderer.renderSkyPaint(main.getDepthTextureView(), main.getColorTextureView(), computeWynncraftGameTime(),
+				skyboxFadeOpacity, displayedSkyboxId, dhCompat.getLodDepthTextureOrNull());
 		}
 
-		// note: we are careful not to touch the lightmap texture unit or overlay color texture unit here,
-		// so we don't need to do anything to restore them if needed.
-		//
-		// Previous versions of the code tried to "restore" things by enabling the lightmap & overlay color
-		// but that actually broke rendering of clouds and rain by making them appear red in the case of
-		// a pack not overriding those shader programs.
-		//
-		// Not good!
-
-		// Reset shader or whatever...
+		DHCompat.renderLodPass(true);
 	}
 
 	@Override
 	public void finalizeLevelRendering() {
 		isRenderingWorld = false;
 		removePhaseIfNeeded();
-		compositeRenderer.renderAll();
-		finalPassRenderer.renderFinalPass();
 
-		// Wynncraft skybox fade — exponential smoothing.
-		//
-		// Replaces the old hold+fade+sticky state machine that had three
-		// interacting failure modes (see git history). The new approach:
-		// - Detection present → opacity smoothly approaches 1.0
-		// - Detection absent → opacity decays exponentially toward 0.0
-		// - No hold timer, no sticky branch, no edge transitions
-		// EntityCulling gaps (1-2 frames) cause an imperceptible ~1% opacity
-		// dip that recovers the next frame. Real departures produce a smooth
-		// ~4s fade. Item toggles get a responsive ~4s exit + ~2s re-entry.
-		// Grace period blocks re-trigger from still-loaded dome entities.
-		{
-			int preferredId = ImmediateState.consumeSkyboxPreferred();
-			int fallbackId = ImmediateState.consumeSkyboxFallback();
-			long now = System.currentTimeMillis();
+		this.compositeRenderer.renderAll();
+		this.finalPassRenderer.renderFinalPass();
 
-			// Detection: preferred wins; fallback only for initial detection
-			// when no primary exists. Grace blocks both preferred and fallback
-			// for the recently-faded id (the dome is still loaded but the
-			// skybox effect is no longer wanted).
-			int detectedId;
-			if (preferredId > 0
-				&& !(preferredId == recentSkyboxId && now < recentSkyboxExpiryMs)) {
-				detectedId = preferredId;
-			} else if (fallbackId > 0 && displayedSkyboxId == 0
-				&& !(fallbackId == recentSkyboxId && now < recentSkyboxExpiryMs)) {
-				detectedId = fallbackId;
-			} else {
-				detectedId = 0;
-			}
+		this.updateWynncraftSkyboxState();
+		this.renderWynncraftPostEffects();
+	}
 
-			// Frame-rate-independent dt, clamped to avoid jumps after pauses
-			float dt = Math.max(0.001f, Math.min(0.25f,
-				(now - lastSkyboxFrameMs) / 1000.0f));
-			lastSkyboxFrameMs = now;
+	/**
+	 * Wynncraft skybox fade, by exponential smoothing: detection fades opacity in, its absence decays it out.
+	 * Frame-rate independent, and resilient to EntityCulling gaps (a 1-2 frame gap is an imperceptible dip).
+	 * A grace period keeps a still-loaded dome from re-triggering the skybox it just faded out of.
+	 */
+	private void updateWynncraftSkyboxState() {
+		int preferredId = ImmediateState.consumeSkyboxPreferred();
+		int fallbackId = ImmediateState.consumeSkyboxFallback();
+		long now = System.currentTimeMillis();
 
-			if (detectedId > 0 && detectedId <= 7) {
-				if (detectedId != displayedSkyboxId) {
-					// Debounce: require N consecutive frames of a new id before
-					// switching. Filters single-frame noise from passing through
-					// a wrong region's dome while teleporting fast.
-					if (detectedId == candidateSkyboxId) {
-						candidateFrameCount++;
-					} else {
-						candidateSkyboxId = detectedId;
-						candidateFrameCount = 1;
-					}
-					if (displayedSkyboxId == 0 || candidateFrameCount >= SKYBOX_SWITCH_FRAMES) {
-						if (displayedSkyboxId > 0) {
-							recentSkyboxId = displayedSkyboxId;
-							recentSkyboxExpiryMs = now + RECENT_SKYBOX_GRACE_MS;
-						}
-						displayedSkyboxId = detectedId;
-						candidateSkyboxId = 0;
-						candidateFrameCount = 0;
-					}
+		// Preferred wins; fallback only for initial detection when no primary exists. Grace blocks both for
+		// the recently faded id (the dome is still loaded but the effect is no longer wanted).
+		int detectedId;
+		if (preferredId > 0 && !(preferredId == recentSkyboxId && now < recentSkyboxExpiryMs)) {
+			detectedId = preferredId;
+		} else if (fallbackId > 0 && displayedSkyboxId == 0 && !(fallbackId == recentSkyboxId && now < recentSkyboxExpiryMs)) {
+			detectedId = fallbackId;
+		} else {
+			detectedId = 0;
+		}
+
+		float dt = Math.max(0.001f, Math.min(0.25f, (now - lastSkyboxFrameMs) / 1000.0f));
+		lastSkyboxFrameMs = now;
+
+		if (detectedId > 0 && detectedId <= 7) {
+			if (detectedId != displayedSkyboxId) {
+				// Debounce, so passing through a wrong region's dome while teleporting doesn't switch skyboxes.
+				if (detectedId == candidateSkyboxId) {
+					candidateFrameCount++;
 				} else {
+					candidateSkyboxId = detectedId;
+					candidateFrameCount = 1;
+				}
+				if (displayedSkyboxId == 0 || candidateFrameCount >= SKYBOX_SWITCH_FRAMES) {
+					if (displayedSkyboxId > 0) {
+						recentSkyboxId = displayedSkyboxId;
+						recentSkyboxExpiryMs = now + RECENT_SKYBOX_GRACE_MS;
+					}
+					displayedSkyboxId = detectedId;
 					candidateSkyboxId = 0;
 					candidateFrameCount = 0;
 				}
-				// Fade in: ~0.5s time constant → reaches ~0.98 in 2s
-				// (only advances when detectedId matches displayedSkyboxId, so
-				// an uncommitted candidate doesn't affect opacity)
-				if (detectedId == displayedSkyboxId) {
-					float fadeInAlpha = 1.0f - (float) Math.exp(-dt / 0.5f);
-					skyboxFadeOpacity += (1.0f - skyboxFadeOpacity) * fadeInAlpha;
-				}
-			} else if (displayedSkyboxId > 0) {
-				// Fade out: two-phase exponential for resilience + responsiveness.
-				// Above 50% opacity, decay slowly (tau=2.0s) so EntityCulling gaps
-				// of a few hundred ms cause only a small dip that recovers. Below
-				// 50%, decay faster (tau=0.6s) for a crisp tail.
-				float tau = skyboxFadeOpacity > 0.5f ? 2.0f : 0.6f;
-				skyboxFadeOpacity *= (float) Math.exp(-dt / tau);
-
-				// Keep grace refreshed throughout the fade so the dome stays
-				// discarded and can't re-trigger even if it outlives the fade.
-				recentSkyboxId = displayedSkyboxId;
-				recentSkyboxExpiryMs = now + RECENT_SKYBOX_GRACE_MS;
-
-				if (skyboxFadeOpacity < 0.005f) {
-					skyboxFadeOpacity = 0.0f;
-					displayedSkyboxId = 0;
-				}
-			}
-
-			// Fog/sky/boost state — only for dark skyboxes (3,4,5,7), NOT when raining,
-			// and scaled by daylight (no darkening at night — scene already dark).
-			// This is separate from the sky overlay which always renders.
-			boolean isDarkSkybox = (displayedSkyboxId == 3 || displayedSkyboxId == 4
-				|| displayedSkyboxId == 5 || displayedSkyboxId == 7);
-			boolean mcIsRaining = Minecraft.getInstance().level != null
-				&& Minecraft.getInstance().level.getRainLevel(
-					CapturedRenderingState.INSTANCE.getTickDelta()) > 0.2f;
-
-			if (isDarkSkybox && !mcIsRaining && skyboxFadeOpacity > 0.001f) {
-				// Daylight factor: 1.0 at noon, 0.0 at midnight.
-				// No darkening at night since the scene is already dark.
-				float daylightFactor = 0.0f;
-				if (Minecraft.getInstance().level != null) {
-					long dayTime = Minecraft.getInstance().level.getDefaultClockTime() % 24000L;
-					if (dayTime < 12000) {
-						daylightFactor = (float) Math.sin(dayTime * Math.PI / 12000.0);
-					} else {
-						daylightFactor = Math.max(0.0f,
-							-(float) Math.sin((dayTime - 12000) * Math.PI / 12000.0));
-					}
-				}
-				float sceneDarken = IrisVideoSettings.wynncraftSceneDarkening / 100.0f;
-				skyboxFogColor = (displayedSkyboxId < SKYBOX_FOG_COLORS.length)
-					? SKYBOX_FOG_COLORS[displayedSkyboxId] : null;
-				skyboxFogBlendFactor = skyboxFadeOpacity * sceneDarken * daylightFactor;
 			} else {
-				skyboxFogColor = null;
-				skyboxFogBlendFactor = 0.0f;
+				candidateSkyboxId = 0;
+				candidateFrameCount = 0;
+			}
+			// Fade in with a ~0.5 s time constant, only once the candidate is committed.
+			if (detectedId == displayedSkyboxId) {
+				skyboxFadeOpacity += (1.0f - skyboxFadeOpacity) * (1.0f - (float) Math.exp(-dt / 0.5f));
+			}
+		} else if (displayedSkyboxId > 0) {
+			// Fade out slowly above 50% (rides out culling gaps), then quickly for a crisp tail.
+			float tau = skyboxFadeOpacity > 0.5f ? 2.0f : 0.6f;
+			skyboxFadeOpacity *= (float) Math.exp(-dt / tau);
+			// Keep the grace refreshed so the dome stays discarded even if it outlives the fade.
+			recentSkyboxId = displayedSkyboxId;
+			recentSkyboxExpiryMs = now + RECENT_SKYBOX_GRACE_MS;
+
+			if (skyboxFadeOpacity < 0.005f) {
+				skyboxFadeOpacity = 0.0f;
+				displayedSkyboxId = 0;
 			}
 		}
 
-		// Wynncraft biome fog: post-process close fog for mushroom_fields (Mist Woods).
-		// Applied BEFORE skybox so that skybox overlay renders on top of fogged terrain.
-		if (wynncraftBiomeFogRenderer != null) {
-			// Smooth fade: ramp opacity up/down over ~1 second for biome transitions.
-			float targetOpacity = biomeFogActive ? 1.0f : 0.0f;
-			biomeFogOpacity += (targetOpacity - biomeFogOpacity) * 0.05f; // ~1s at 60fps
-			if (Math.abs(biomeFogOpacity - targetOpacity) < 0.005f) biomeFogOpacity = targetOpacity;
+		// Fog darkening only for dark skyboxes (3, 4, 5, 7), not while raining, scaled by daylight because the
+		// scene is already dark at night.
+		boolean isDarkSkybox = displayedSkyboxId == 3 || displayedSkyboxId == 4 || displayedSkyboxId == 5 || displayedSkyboxId == 7;
+		var level = Minecraft.getInstance().level;
+		boolean raining = level != null && level.getRainLevel(CapturedRenderingState.INSTANCE.getTickDelta()) > 0.2f;
 
-			if (biomeFogOpacity > 0.001f) {
-				com.mojang.blaze3d.pipeline.RenderTarget mainRT = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-
-				// Apply minimum fog distance: if user requested a farther fog end than
-				// the biome's default, push it out while preserving the fog's thickness.
-				// Clamp thickness to a sane positive minimum so degenerate or inverted
-				// biome attributes (fogStart >= fogEnd) don't propagate into the shader.
-				float fogStart = biomeFogStart;
-				float fogEnd = biomeFogEnd;
-				int minDistance = IrisVideoSettings.wynncraftMistWoodsFogMinDistance;
-				if (minDistance > 0 && minDistance > fogEnd) {
-					float thickness = Math.max(1.0f, fogEnd - fogStart);
-					fogEnd = minDistance;
-					fogStart = fogEnd - thickness;
-				}
-
-				// Inverse power curve: slider 0 and 100 stay unchanged, but mid
-				// values are pulled up toward 1.0. Compensates for the perceived
-				// nonlinearity of fog compositing — small fogFactor reductions
-				// below full saturation have a large visual impact, so 80% slider
-				// should feel closer to ~90% effective density.
-				float fogDensitySlider = IrisVideoSettings.wynncraftMistWoodsFogDensity / 100.0f;
-				float fogDensity = 1.0f - (float) Math.pow(1.0f - fogDensitySlider, 1.5);
-				float warmthReductionStrength = IrisVideoSettings.wynncraftMistWoodsFogSunTintReduction
-					? IrisVideoSettings.wynncraftMistWoodsFogSunTintAmount / 100.0f
-					: 0.0f;
-				wynncraftBiomeFogRenderer.render(
-					mainRT.getDepthTexture().iris$getGlId(),
-					renderTargets.getDepthTextureNoTranslucents().iris$getGlId(),
-					(GlTexture) mainRT.getColorTexture(),
-					fogStart,
-					fogEnd,
-					biomeFogOpacity,
-					fogDensity,
-					warmthReductionStrength);
+		if (isDarkSkybox && !raining && skyboxFadeOpacity > 0.001f) {
+			float daylightFactor = 0.0f;
+			if (level != null) {
+				long dayTime = level.getDefaultClockTime() % 24000L;
+				daylightFactor = dayTime < 12000 ? (float) Math.sin(dayTime * Math.PI / 12000.0)
+					: Math.max(0.0f, -(float) Math.sin((dayTime - 12000) * Math.PI / 12000.0));
 			}
+			float sceneDarken = IrisVideoSettings.wynncraftSceneDarkening / 100.0f;
+			skyboxFogColor = displayedSkyboxId < SKYBOX_FOG_COLORS.length ? SKYBOX_FOG_COLORS[displayedSkyboxId] : null;
+			skyboxFogBlendFactor = skyboxFadeOpacity * sceneDarken * daylightFactor;
+		} else {
+			skyboxFogColor = null;
+			skyboxFogBlendFactor = 0.0f;
+		}
+	}
+
+	private void renderWynncraftPostEffects() {
+		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+
+		// Mist Woods close fog, before the skybox scene effects so those land on fogged terrain.
+		float targetOpacity = biomeFogActive ? 1.0f : 0.0f;
+		biomeFogOpacity += (targetOpacity - biomeFogOpacity) * 0.05f; // about 1 s at 60 fps
+		if (Math.abs(biomeFogOpacity - targetOpacity) < 0.005f) {
+			biomeFogOpacity = targetOpacity;
 		}
 
-		// Apply atmospheric tint, darkening, and directional fog to terrain/entities.
-		// Sky pixels were painted at beginTranslucents — this pass leaves them alone so
-		// VFX that blended over the skybox during the translucent pass are preserved.
-		if (wynncraftSkyboxRenderer != null && displayedSkyboxId > 0 && skyboxFadeOpacity > 0.001f) {
-			com.mojang.blaze3d.pipeline.RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-			int dhDepthTex = dhCompat != null ? dhCompat.getDepthTex() : 0;
-			int voxyDepthTex = voxyLodDepth != null ? voxyLodDepth.currentDepthTexId() : 0;
-			wynncraftSkyboxRenderer.renderSceneEffects(
-				main.getDepthTexture().iris$getGlId(),
-				(GlTexture) main.getColorTexture(),
-				computeWynncraftGameTime(),
-				skyboxFadeOpacity,
-				displayedSkyboxId,
-				dhDepthTex,
-				voxyDepthTex);
+		if (biomeFogOpacity > 0.001f) {
+			// A minimum fog distance pushes the fog out while keeping its thickness (clamped positive, so
+			// inverted biome attributes don't reach the shader).
+			float fogStart = biomeFogStart;
+			float fogEnd = biomeFogEnd;
+			int minDistance = IrisVideoSettings.wynncraftMistWoodsFogMinDistance;
+			if (minDistance > 0 && minDistance > fogEnd) {
+				float thickness = Math.max(1.0f, fogEnd - fogStart);
+				fogEnd = minDistance;
+				fogStart = fogEnd - thickness;
+			}
+
+			// Inverse power curve: 0% and 100% unchanged, mid values pulled toward 1, because small fog
+			// reductions below saturation look much larger than they are.
+			float fogDensitySlider = IrisVideoSettings.wynncraftMistWoodsFogDensity / 100.0f;
+			float fogDensity = 1.0f - (float) Math.pow(1.0f - fogDensitySlider, 1.5);
+			float warmthReductionStrength = IrisVideoSettings.wynncraftMistWoodsFogSunTintReduction
+				? IrisVideoSettings.wynncraftMistWoodsFogSunTintAmount / 100.0f : 0.0f;
+			wynncraftBiomeFogRenderer.render(main.getDepthTextureView(), renderTargets.getDepthTextureView(1), main.getColorTextureView(),
+				fogStart, fogEnd, biomeFogOpacity, fogDensity, warmthReductionStrength);
 		}
 
-		// Wynncraft transition rendering — independent of skybox state.
-		// CPU-detected transitions from text display entities OR debug keys.
-		if (wynncraftTransitionRenderer != null) {
-			ImmediateState.TransitionDetection cpuTrans = ImmediateState.consumeTransitionDetection();
+		// Atmospheric tint, darkening and directional fog on terrain and entities. Sky pixels were painted in
+		// beginTranslucents, so VFX that blended over the skybox are preserved.
+		if (displayedSkyboxId > 0 && skyboxFadeOpacity > 0.001f) {
+			wynncraftSkyboxRenderer.renderSceneEffects(main.getDepthTextureView(), main.getColorTextureView(), computeWynncraftGameTime(),
+				skyboxFadeOpacity, displayedSkyboxId, dhCompat.getLodDepthTextureOrNull());
+		}
 
-			int transType = cpuTrans.type();
-			float transProgress = cpuTrans.opacity() / 255.0f;
-			int transColor = cpuTrans.color();
-
-			if (transType > 0 && transProgress > 0.001f) {
-				com.mojang.blaze3d.pipeline.RenderTarget mainRT = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-				wynncraftTransitionRenderer.render(
-					(GlTexture) mainRT.getColorTexture(),
-					computeWynncraftGameTime(),
-					transType,
-					transProgress,
-					transColor);
-			}
+		// Transitions detected on text display entities (or the debug keys), independent of the skybox.
+		ImmediateState.TransitionDetection transition = ImmediateState.consumeTransitionDetection();
+		float transProgress = transition.opacity() / 255.0f;
+		if (transition.type() > 0 && transProgress > 0.001f) {
+			wynncraftTransitionRenderer.render(main.getColorTextureView(), computeWynncraftGameTime(), transition.type(), transProgress,
+				transition.color());
 		}
 	}
 
 	private float computeWynncraftGameTime() {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level != null) {
-			// Use modular time to avoid float precision loss on long-running servers.
-			// On Wynncraft, getGameTime() can be hundreds of millions of ticks.
-			// Without modulo, GameTime * 12000 in the shader produces values too large
-			// for float precision, causing noise functions to return static values.
-			// Cycle every 24000 ticks (one Minecraft day) — matches vanilla GameTime.
+			// Modular time: Wynncraft's game time is hundreds of millions of ticks, and GameTime * 12000 in the
+			// shader would lose all float precision. Cycles every 24000 ticks, like vanilla GameTime.
 			long ticks = mc.level.getGameTime() % 24000L;
 			float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 			return (float) ((ticks + partial) / 24000.0);
@@ -1768,91 +1547,68 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	@Override
 	public void finalizeGameRendering() {
 		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-		colorSpaceConverter.process((GlTexture) main.getColorTexture());
+		this.colorSpaceConverter.process(main.getColorTextureView());
 
 		boolean restoredPreviousFrame = false;
 		if (ambiencePresentationMaskFrames > 0) {
 			restoredPreviousFrame = restoreAmbiencePreviousFrame(main);
 			ambiencePresentationMaskFrames--;
-				if (WynncraftDebugLog.shouldLog("ambience-presentation-mask")) {
-					WynncraftDebugLog.info("ambience-presentation-mask",
-						"Ambience presentation mask: restoredPreviousFrame={} remainingFrames={} ready={} size={}x{} pack={} activeKey={}",
-						restoredPreviousFrame, ambiencePresentationMaskFrames, ambiencePreviousFrameReady, main.width, main.height,
-						Iris.getCurrentPackName(), Iris.getActiveTransientShaderPackContextKey());
-				}
+			if (WynncraftDebugLog.shouldLog("ambience-presentation-mask")) {
+				WynncraftDebugLog.info("ambience-presentation-mask",
+					"Ambience presentation mask: restoredPreviousFrame={} remainingFrames={} ready={} size={}x{} pack={} activeKey={}",
+					restoredPreviousFrame, ambiencePresentationMaskFrames, ambiencePreviousFrameReady, main.width, main.height,
+					Iris.getCurrentPackName(), Iris.getActiveTransientShaderPackContextKey());
 			}
+		}
 
 		if (!restoredPreviousFrame || ambiencePreviousFrameReady) {
 			captureAmbiencePreviousFrame(main);
 		}
 	}
 
-	private boolean restoreAmbiencePreviousFrame(RenderTarget main) {
-		if (!ambiencePreviousFrameReady || ambiencePreviousFrameFramebuffer == null
-			|| ambiencePreviousFrameWidth != main.width || ambiencePreviousFrameHeight != main.height) {
+	private static boolean restoreAmbiencePreviousFrame(RenderTarget main) {
+		GpuTexture color = main.getColorTexture();
+		if (!ambiencePreviousFrameReady || ambiencePreviousFrame == null || !matches(ambiencePreviousFrame, color)) {
 			return false;
 		}
 
-		int mainFramebuffer = ((RenderTargetInterface) main).iris$getFramebufferId();
-		IrisRenderSystem.blitFramebuffer(ambiencePreviousFrameFramebuffer.getId(), mainFramebuffer,
-			0, 0, main.width, main.height,
-			0, 0, main.width, main.height,
-			GL30C.GL_COLOR_BUFFER_BIT, GL30C.GL_NEAREST);
+		RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(ambiencePreviousFrame, color, 0, 0, 0, 0, 0, main.width,
+			main.height);
 		return true;
 	}
 
-	private void captureAmbiencePreviousFrame(RenderTarget main) {
-		if (!ensureAmbiencePreviousFrameResources(main.width, main.height)) {
+	private static void captureAmbiencePreviousFrame(RenderTarget main) {
+		GpuTexture color = main.getColorTexture();
+		if (main.width <= 0 || main.height <= 0) {
 			return;
 		}
 
-		((RenderTargetInterface) main).iris$bindFramebuffer();
-		IrisRenderSystem.copyTexSubImage2D(ambiencePreviousFrameTexture, GL30C.GL_TEXTURE_2D, 0, 0, 0, 0, 0, main.width, main.height);
+		if (ambiencePreviousFrame == null || !matches(ambiencePreviousFrame, color)) {
+			destroyAmbiencePreviousFrameResources();
+			ambiencePreviousFrame = RenderSystem.getDevice().createTexture("WynnIris ambience previous frame",
+				GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST, color.getFormat(), main.width, main.height, 1, 1);
+		}
+
+		RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(color, ambiencePreviousFrame, 0, 0, 0, 0, 0, main.width,
+			main.height);
 		ambiencePreviousFrameReady = true;
 	}
 
-	private boolean ensureAmbiencePreviousFrameResources(int width, int height) {
-		if (width <= 0 || height <= 0) {
-			return false;
-		}
-
-		if (ambiencePreviousFrameTexture != 0 && ambiencePreviousFrameWidth == width && ambiencePreviousFrameHeight == height) {
-			return true;
-		}
-
-		destroyAmbiencePreviousFrameResources();
-		ambiencePreviousFrameTexture = GlStateManager._genTexture();
-		IrisRenderSystem.texImage2D(ambiencePreviousFrameTexture, GL30C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA8, width, height, 0, GL30C.GL_RGBA, GL30C.GL_UNSIGNED_BYTE, null);
-		IrisRenderSystem.texParameteri(ambiencePreviousFrameTexture, GL30C.GL_TEXTURE_2D, GL30C.GL_TEXTURE_MIN_FILTER, GL30C.GL_NEAREST);
-		IrisRenderSystem.texParameteri(ambiencePreviousFrameTexture, GL30C.GL_TEXTURE_2D, GL30C.GL_TEXTURE_MAG_FILTER, GL30C.GL_NEAREST);
-		IrisRenderSystem.texParameteri(ambiencePreviousFrameTexture, GL30C.GL_TEXTURE_2D, GL30C.GL_TEXTURE_WRAP_S, GL30C.GL_CLAMP_TO_EDGE);
-		IrisRenderSystem.texParameteri(ambiencePreviousFrameTexture, GL30C.GL_TEXTURE_2D, GL30C.GL_TEXTURE_WRAP_T, GL30C.GL_CLAMP_TO_EDGE);
-
-		ambiencePreviousFrameFramebuffer = new GlFramebuffer();
-		ambiencePreviousFrameFramebuffer.addColorAttachment(0, ambiencePreviousFrameTexture);
-		ambiencePreviousFrameFramebuffer.readBuffer(0);
-		ambiencePreviousFrameWidth = width;
-		ambiencePreviousFrameHeight = height;
-		return true;
+	private static boolean matches(GpuTexture a, GpuTexture b) {
+		return a.getWidth(0) == b.getWidth(0) && a.getHeight(0) == b.getHeight(0) && a.getFormat() == b.getFormat();
 	}
 
-	private void destroyAmbiencePreviousFrameResources() {
+	private static void destroyAmbiencePreviousFrameResources() {
 		ambiencePreviousFrameReady = false;
-		ambiencePreviousFrameWidth = 0;
-		ambiencePreviousFrameHeight = 0;
-		if (ambiencePreviousFrameFramebuffer != null) {
-			ambiencePreviousFrameFramebuffer.destroy();
-			ambiencePreviousFrameFramebuffer = null;
-		}
-		if (ambiencePreviousFrameTexture != 0) {
-			GlStateManager._deleteTexture(ambiencePreviousFrameTexture);
-			ambiencePreviousFrameTexture = 0;
+		if (ambiencePreviousFrame != null) {
+			ambiencePreviousFrame.close();
+			ambiencePreviousFrame = null;
 		}
 	}
 
 	@Override
 	public boolean shouldDisableVanillaEntityShadows() {
-		// OptiFine seems to disable vanilla shadows when the shaderpack uses shadow mapping?
+
 		return shadowRenderer != null;
 	}
 
@@ -1936,13 +1692,42 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		return cloudSetting;
 	}
 
-	@Override
+	public WorldRenderTargets getWorldTargets() {
+		return this.worldTargets;
+	}
+
+	public ShaderStorageBufferHolder getStorageBuffers() {
+		return this.shaderStorageBufferHolder;
+	}
+
+	public PackSamplers getPackSamplers() {
+		return this.packSamplers;
+	}
+
+	public FrameUniforms getFrameUniforms() {
+		return this.frameUniforms;
+	}
+
+	public WorldRenderTargets.Phase getWorldTargetPhase() {
+		return ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? WorldRenderTargets.Phase.SHADOW : this.isBeforeTranslucent ? WorldRenderTargets.Phase.OPAQUE : WorldRenderTargets.Phase.TRANSLUCENT;
+	}
+
+	public GpuTextureView normalTextureView() {
+		return (this.currentNormalTexture == null ? PBRTextureManager.INSTANCE.getDefaultHolder()
+			.normalTexture() : this.currentNormalTexture).textureView();
+	}
+
+	public GpuTextureView specularTextureView() {
+		return (this.currentSpecularTexture == null ? PBRTextureManager.INSTANCE.getDefaultHolder()
+			.specularTexture() : this.currentSpecularTexture).textureView();
+	}
+
 	public ShaderMap getShaderMap() {
 		return shaderMap;
 	}
 
 	private void destroyShaders() {
-		// NB: If you forget this, shader reloads won't work!
+
 		loadedShaders.forEach(shader -> {
 			shader.close();
 		});
@@ -1951,38 +1736,20 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	@Override
 	public void destroy() {
 		destroyed = true;
-		ShaderOverrides.evictOverrides(this);
+		destroyComputes(this.setup);
+		destroyComputes(this.shadowComputes);
 
 		destroyShaders();
-
-		// Unbind all textures
-		//
-		// This is necessary because we don't want destroyed render target textures to remain bound to certain texture
-		// units. Vanilla appears to properly rebind all textures as needed, and we do so too, so this does not cause
-		// issues elsewhere.
-		//
-		// Without this code, there will be weird issues when reloading certain shaderpacks.
-		for (int i = 0; i < 16; i++) {
-			GlStateManager._activeTexture(GL20C.GL_TEXTURE0 + i);
-			IrisRenderSystem.unbindAllSamplers();
-			GlStateManager._bindTexture(0);
-		}
-
-		// Set the active texture unit to unit 0
-		//
-		// This seems to be what most code expects. It's a sane default in any case.
-		GlStateManager._activeTexture(GL20C.GL_TEXTURE0);
+		this.colorSpaceConverter.close();
 
 		if (shadowCompositeRenderer != null) {
 			shadowCompositeRenderer.destroy();
 		}
 
+		this.beginRenderer.destroy();
 		prepareRenderer.destroy();
 		compositeRenderer.destroy();
 		deferredRenderer.destroy();
-		if (voxyEntityDepthClear != null) {
-			voxyEntityDepthClear.destroy();
-		}
 		finalPassRenderer.destroy();
 		centerDepthSampler.destroy();
 		customTextureManager.destroy();
@@ -1990,23 +1757,13 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		biggerWhitePixel.close();
 
 		horizonRenderer.destroy();
-
-		if (wynncraftBiomeFogRenderer != null) {
-			wynncraftBiomeFogRenderer.destroy();
-			wynncraftBiomeFogRenderer = null;
-		}
-		if (wynncraftSkyboxRenderer != null) {
-			wynncraftSkyboxRenderer.destroy();
-			wynncraftSkyboxRenderer = null;
-		}
-		if (wynncraftTransitionRenderer != null) {
-			wynncraftTransitionRenderer.destroy();
-			wynncraftTransitionRenderer = null;
-		}
+		wynncraftBiomeFogRenderer.destroy();
+		wynncraftSkyboxRenderer.destroy();
+		wynncraftTransitionRenderer.destroy();
 		destroyAmbiencePreviousFrameResources();
-		// Clear fog override on pipeline destroy (prevents cross-world ghosting). These are process-wide, so
-		// only the active pipeline may reset them: destroying a cached, inactive ambience profile context must
-		// not blank the skybox the active pipeline is showing.
+
+		// The skybox and fog overrides are process-wide, so only the active pipeline resets them: destroying a
+		// cached, inactive ambience profile must not blank the skybox the active pipeline is showing.
 		if (Iris.getPipelineManager().getPipelineNullable() == this) {
 			skyboxFogColor = null;
 			skyboxFogBlendFactor = 0.0f;
@@ -2014,18 +1771,15 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			skyboxFadeOpacity = 0.0f;
 			recentSkyboxId = 0;
 			recentSkyboxExpiryMs = 0;
-			lastSkyboxFrameMs = 0;
 		}
 
-		GlStateManager._glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, 0);
-		GlStateManager._glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, 0);
-		GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, 0);
+		this.frameUniforms.close();
+		this.packSamplers.close();
 
 		renderTargets.destroy();
 		dhCompat.clearPipeline();
 
-		clearImages.forEach(ImageClearPass::destroy);
-		customImages.forEach(GlImage::destroy);
+		this.customImages.forEach(CustomImage::destroy);
 		releaseAmbienceCustomImageRefs();
 
 		if (shadowRenderTargets != null) {
@@ -2039,6 +1793,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		if (shaderStorageBufferHolder != null) {
 			shaderStorageBufferHolder.destroyBuffers();
 		}
+
 		if (ambiencePoolAllocation != null) {
 			ambiencePoolAllocation.close();
 		}
@@ -2071,11 +1826,11 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		return dhCompat;
 	}
 
-	public AbstractTexture getWhitePixel() {
+	public NativeImageBackedSingleColorTexture getWhitePixel() {
 		return whitePixel;
 	}
 
-	public AbstractTexture getBiggerWhitePixel() {
+	public NativeImageBackedSingleColorTexture getBiggerWhitePixel() {
 		return biggerWhitePixel;
 	}
 
@@ -2088,21 +1843,15 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	public void onBeginClear() {
 		setPhase(WorldRenderingPhase.SKY);
 
-		// Render our horizon box before actual sky rendering to avoid being broken by mods that do weird things
-		// while rendering the sky.
-		//
-		// A lot of dimension mods touch sky rendering, FabricSkyboxes injects at HEAD and cancels, etc.
 		DimensionType.Skybox skyType = Minecraft.getInstance().level.dimensionType().skybox();
 
-		if (shouldRenderSkyDisc && (skyType == DimensionType.Skybox.OVERWORLD || Minecraft.getInstance().level.dimensionType().hasSkyLight())) {
+		if (shouldRenderSkyDisc && (skyType == DimensionType.Skybox.OVERWORLD || Minecraft.getInstance().level.dimensionType()
+			.hasSkyLight())) {
 			Vector3d fogColor3 = CapturedRenderingState.INSTANCE.getFogColor();
 
-			// NB: The alpha value must be 1.0 here, or else you will get a bunch of bugs. Sildur's Vibrant Shaders
-			//     will give you pink reflections and other weirdness if this is zero.
 			Vector4f fogColor = new Vector4f((float) fogColor3.x, (float) fogColor3.y, (float) fogColor3.z, 1.0F);
 
-			// Override horizon fog color when Wynncraft skybox is active.
-			// This makes the GBuffer sky match our skybox mood, affecting pack reflections.
+			// Blend the horizon toward the Wynncraft skybox mood, which also changes pack reflections.
 			if (skyboxFogColor != null && skyboxFogBlendFactor > 0.001f) {
 				float b = skyboxFogBlendFactor;
 				fogColor.x = fogColor.x * (1 - b) + skyboxFogColor[0] * b;
@@ -2110,7 +1859,8 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				fogColor.z = fogColor.z * (1 - b) + skyboxFogColor[2] * b;
 			}
 
-			horizonRenderer.renderHorizon(CapturedRenderingState.INSTANCE.getGbufferModelView(), CapturedRenderingState.INSTANCE.getGbufferProjection(), fogColor);
+			horizonRenderer.renderHorizon(CapturedRenderingState.INSTANCE.getGbufferModelView(),
+				CapturedRenderingState.INSTANCE.getGbufferProjection(), fogColor);
 		}
 	}
 
@@ -2144,12 +1894,14 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		return customUniforms;
 	}
 
-	public GlFramebuffer createDHFramebuffer(ProgramSource sources, boolean trans) {
-		ImmutableSet<Integer> flipped = trans ? flippedAfterTranslucent : flippedAfterPrepare;
-		int[] drawBuffers = sources.getDirectives().getDrawBuffers();
-		GlFramebuffer framebuffer = renderTargets.createDHFramebuffer(flipped, drawBuffers);
-		trackDHFramebuffer(framebuffer, flipped, drawBuffers);
-		return framebuffer;
+	public RenderFramebuffer createDHFramebuffer(ProgramSource sources, boolean trans) {
+		if (sources.getDirectives().getDrawBuffers().length == 0) {
+			var framebuffer = new RenderFramebuffer();
+			framebuffer.disableDrawBuffers();
+			return framebuffer;
+		}
+		return renderTargets.createDHFramebuffer(trans ? flippedAfterTranslucent : flippedAfterPrepare,
+			java.util.Arrays.stream(sources.getDirectives().getDrawBuffers()).sorted().toArray());
 	}
 
 	public ImmutableSet<Integer> getFlippedBeforeShadow() {
@@ -2164,9 +1916,21 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		return flippedAfterTranslucent;
 	}
 
-	public GlFramebuffer createDHFramebufferShadow(ProgramSource sources) {
+	public RenderFramebuffer createDHFramebufferShadow(ProgramSource sources) {
 
-		return shadowRenderTargets.createDHFramebuffer(ImmutableSet.of(), new int[]{0, 1});
+		var targets = this.shadowTargetsSupplier.get();
+		RenderFramebuffer framebuffer;
+		if (sources.getDirectives().getDrawBuffers().length == 0) {
+			framebuffer = new RenderFramebuffer();
+			framebuffer.disableDrawBuffers();
+		} else {
+			framebuffer = targets.createDHFramebuffer(ImmutableSet.of(),
+				java.util.Arrays.stream(sources.getDirectives().getDrawBuffers()).sorted().toArray());
+		}
+		if (!framebuffer.hasDepthAttachment()) {
+			framebuffer.addDepthAttachment(this.shadowRenderTargets.getDepthTexture());
+		}
+		return framebuffer;
 	}
 
 	public boolean hasShadowRenderTargets() {
@@ -2179,17 +1943,5 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 	public CloudSetting getDHCloudSetting() {
 		return dhCloudSetting;
-	}
-
-	public void bindDefault() {
-		if (isBeforeTranslucent) {
-			defaultFB.bind();
-		} else {
-			defaultFBAlt.bind();
-		}
-	}
-
-	public void bindDefaultShadow() {
-		defaultFBShadow.bind();
 	}
 }

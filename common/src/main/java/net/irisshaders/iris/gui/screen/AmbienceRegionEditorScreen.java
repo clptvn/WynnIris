@@ -1,5 +1,6 @@
 package net.irisshaders.iris.gui.screen;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.ambience.AmbiencePack;
@@ -19,7 +20,6 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
@@ -163,13 +163,16 @@ public class AmbienceRegionEditorScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+		int mouseX = guiGraphics.mouseX();
+		int mouseY = guiGraphics.mouseY();
+		float delta = guiGraphics.deltaTracker().getGameTimeDeltaPartialTick(false);
 		notifier.onNewFrame();
 		backgroundInit = 1.0f;
 
 		renderSidebar(guiGraphics, mouseX, mouseY);
 		renderMap(guiGraphics, mouseX, mouseY);
-		super.extractRenderState(guiGraphics, mouseX, mouseY, delta);
+		super.extractRenderState(guiGraphics);
 
 		drawCenteredTruncated(guiGraphics, this.title, 8, 0xFFFFFFFF);
 		Component subtitle = status != null && !status.getString().isBlank() ? status : EDIT_TITLE;
@@ -417,15 +420,15 @@ public class AmbienceRegionEditorScreen extends Screen {
 	}
 
 	private void renderMapBackground(GuiGraphicsExtractor guiGraphics, MapViewport viewport) {
-		guiGraphics.fill(RenderPipelines.GUI, viewport.x + 1, viewport.y + 1, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1, 0xFF111318);
+		guiGraphics.fill(GuiPipeline.DEFAULT, viewport.x + 1, viewport.y + 1, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1, 0xFF111318);
 		int gridColor = 0x334E6A7A;
 		for (int worldX = -3000; worldX <= 3000; worldX += 512) {
 			int x = (int) Math.round(viewport.screenX(worldX));
-			guiGraphics.fill(RenderPipelines.GUI, x, viewport.y + 1, x + 1, viewport.y + viewport.height - 1, gridColor);
+			guiGraphics.fill(GuiPipeline.DEFAULT, x, viewport.y + 1, x + 1, viewport.y + viewport.height - 1, gridColor);
 		}
 		for (int worldZ = -6500; worldZ <= 500; worldZ += 512) {
 			int y = (int) Math.round(viewport.screenY(worldZ));
-			guiGraphics.fill(RenderPipelines.GUI, viewport.x + 1, y, viewport.x + viewport.width - 1, y + 1, gridColor);
+			guiGraphics.fill(GuiPipeline.DEFAULT, viewport.x + 1, y, viewport.x + viewport.width - 1, y + 1, gridColor);
 		}
 	}
 
@@ -446,7 +449,7 @@ public class AmbienceRegionEditorScreen extends Screen {
 			int y2 = (int) Math.round(viewport.screenY(tile.z2() + 1));
 			int width = Math.max(1, x2 - x);
 			int height = Math.max(1, y2 - y);
-			guiGraphics.blit(RenderPipelines.GUI_TEXTURED, tile.identifier(), x, y, 0, 0, width, height, tile.textureWidth(), tile.textureHeight(), tile.textureWidth(), tile.textureHeight());
+			guiGraphics.blit(GuiPipeline.TEXTURED, tile.identifier(), x, y, 0, 0, width, height, tile.textureWidth(), tile.textureHeight(), tile.textureWidth(), tile.textureHeight());
 		}
 	}
 
@@ -545,8 +548,8 @@ public class AmbienceRegionEditorScreen extends Screen {
 		int cx = (int) Math.round(viewport.screenX(point.x));
 		int cy = (int) Math.round(viewport.screenY(point.z));
 		int half = large ? 4 : 3;
-		guiGraphics.fill(RenderPipelines.GUI, cx - half, cy - half, cx + half, cy + half, color);
-		guiGraphics.fill(RenderPipelines.GUI, cx - half + 1, cy - half + 1, cx + half - 1, cy + half - 1, 0xFF1A1C22);
+		guiGraphics.fill(GuiPipeline.DEFAULT, cx - half, cy - half, cx + half, cy + half, color);
+		guiGraphics.fill(GuiPipeline.DEFAULT, cx - half + 1, cy - half + 1, cx + half - 1, cy + half - 1, 0xFF1A1C22);
 	}
 
 	private void drawRegion(GuiGraphicsExtractor guiGraphics, MapViewport viewport, AmbienceRegion region, int color, int thickness) {
@@ -714,14 +717,14 @@ public class AmbienceRegionEditorScreen extends Screen {
 		int dy = y2 - y1;
 		int steps = Math.max(Math.abs(dx), Math.abs(dy));
 		if (steps == 0) {
-			guiGraphics.fill(RenderPipelines.GUI, x1 - half, y1 - half, x1 - half + thickness, y1 - half + thickness, color);
+			guiGraphics.fill(GuiPipeline.DEFAULT, x1 - half, y1 - half, x1 - half + thickness, y1 - half + thickness, color);
 			return;
 		}
 		for (int i = 0; i <= steps; i++) {
 			double t = (double) i / steps;
 			int x = (int) Math.round(x1 + dx * t);
 			int y = (int) Math.round(y1 + dy * t);
-			guiGraphics.fill(RenderPipelines.GUI, x - half, y - half, x - half + thickness, y - half + thickness, color);
+			guiGraphics.fill(GuiPipeline.DEFAULT, x - half, y - half, x - half + thickness, y - half + thickness, color);
 		}
 	}
 

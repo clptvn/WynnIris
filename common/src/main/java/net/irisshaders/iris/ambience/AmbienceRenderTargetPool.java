@@ -3,7 +3,7 @@ package net.irisshaders.iris.ambience;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.GpuFormat;
-import net.irisshaders.iris.gl.image.GlImage;
+import net.irisshaders.iris.targets.CustomImage;
 import net.irisshaders.iris.gl.texture.InternalTextureFormat;
 import net.irisshaders.iris.gl.texture.PixelFormat;
 import net.irisshaders.iris.gl.texture.PixelType;
@@ -24,7 +24,7 @@ public final class AmbienceRenderTargetPool {
 	private final Map<DepthCopiesKey, Entry<DepthCopies>> mainDepthCopies = new HashMap<>();
 	private final Map<ShadowDepthKey, Entry<DepthCopies>> shadowDepthCopies = new HashMap<>();
 	private final Map<ShadowColorTargetKey, Entry<RenderTarget>> shadowColorTargets = new HashMap<>();
-	private final Map<ImageKey, Entry<GlImage>> customImages = new HashMap<>();
+	private final Map<ImageKey, Entry<CustomImage>> customImages = new HashMap<>();
 	private final Set<Allocation> allocations = Collections.newSetFromMap(new IdentityHashMap<>());
 	private long estimatedBytes;
 	private long hits;
@@ -160,14 +160,14 @@ public final class AmbienceRenderTargetPool {
 		ImageKey key = new ImageKey(information.name(), information.samplerName(), information.target(), information.format(),
 			information.internalTextureFormat(), information.type(), information.width(), information.height(),
 			information.depth(), information.clear());
-		Entry<GlImage> entry = customImages.get(key);
+		Entry<CustomImage> entry = customImages.get(key);
 		if (entry != null) {
 			hits++;
 			return new AcquiredImage(entry.value.sharedView(), allocation.retain(entry));
 		}
 
 		misses++;
-		GlImage physical = new GlImage(information.name(), information.samplerName(), information.target(), information.format(),
+		CustomImage physical = new CustomImage(information.name(), information.samplerName(), information.target(), information.format(),
 			information.internalTextureFormat(), information.type(), information.clear(), information.width(),
 			information.height(), information.depth());
 		long bytes = (long) Math.max(1, information.width()) * Math.max(1, information.height()) *
@@ -333,8 +333,9 @@ public final class AmbienceRenderTargetPool {
 			getResourceCount(), estimatedBytes, hits, misses, releases, destroyedResources, getBreakdown().compact());
 	}
 
+	// Matches ShadowRenderTargets: a full mip chain, log2(resolution) + 1 levels.
 	private static int shadowMipLevels(int resolution) {
-		return (int) Math.floor(Math.log(resolution) / Math.log(2.0));
+		return (int) Math.floor(Math.log(resolution) / Math.log(2.0)) + 1;
 	}
 
 	private static int bytesPerPixel(InternalTextureFormat format) {
@@ -530,7 +531,7 @@ public final class AmbienceRenderTargetPool {
 	public record AcquiredDepthCopies(DepthCopies copies, ResourceRef ref) {
 	}
 
-	public record AcquiredImage(GlImage image, ResourceRef ref) {
+	public record AcquiredImage(CustomImage image, ResourceRef ref) {
 	}
 
 	public record ResourceBreakdown(int count, long bytes) {

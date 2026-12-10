@@ -75,7 +75,7 @@ public class MixinTextDisplayRenderer {
 		// Debug: log text display entities with PUA characters in the transition font
 		if (hasPUA && IrisVideoSettings.wynncraftDebugLogging) {
 			StringBuilder charInfo = new StringBuilder();
-			text.visit((Style style, String content) -> {
+			text.visitUnbounded((Style style, String content) -> {
 				FontDescription font = style.getFont();
 				if (!(font instanceof FontDescription.Resource r) || !r.id().equals(TRANSITION_FONT)) {
 					return Optional.empty();
@@ -102,7 +102,7 @@ public class MixinTextDisplayRenderer {
 		AtomicInteger detectedType = new AtomicInteger(0);
 		AtomicInteger detectedColor = new AtomicInteger(0x000000);
 
-		text.visit((Style style, String content) -> {
+		text.visitUnbounded((Style style, String content) -> {
 			// Check font
 			FontDescription font = style.getFont();
 			if (!(font instanceof FontDescription.Resource r) || !r.id().equals(TRANSITION_FONT)) {
@@ -193,7 +193,7 @@ public class MixinTextDisplayRenderer {
 
 		float[] weightedLuminance = new float[] { 0.0f };
 		int[] totalWeight = new int[] { 0 };
-		state.textRenderState.text().visit((Style style, String content) -> {
+		state.textRenderState.text().visitUnbounded((Style style, String content) -> {
 			int weight = content.codePointCount(0, content.length());
 			if (weight <= 0) {
 				return Optional.empty();

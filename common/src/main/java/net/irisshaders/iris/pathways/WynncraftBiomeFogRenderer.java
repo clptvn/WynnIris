@@ -1,58 +1,23 @@
 package net.irisshaders.iris.pathways;
 
-import com.google.common.collect.ImmutableSet;
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.renderpearl.backend.opengl.GlTexture;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import net.irisshaders.iris.gl.IrisRenderSystem;
-import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
-import net.irisshaders.iris.gl.program.Program;
-import net.irisshaders.iris.gl.program.ProgramBuilder;
-import net.irisshaders.iris.gl.sampler.GlSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
-import net.irisshaders.iris.mixinterface.CustomPass;
+import net.irisshaders.iris.samplers.PackSamplers;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
-import net.minecraft.client.Minecraft;
-import org.joml.Matrix4f;
-import org.joml.Matrix4fc;
+import net.irisshaders.iris.uniforms.buffer.FrameUniforms;
 import org.joml.Vector3d;
-import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL30C;
+import org.joml.Vector3f;
 
-import java.util.Optional;
-import java.util.OptionalInt;
-
-import static net.irisshaders.iris.pipeline.CompositeRenderer.COMPOSITE_PIPELINE;
+import java.util.List;
+import java.util.Map;
 
 /**
- * Post-process depth fog for biomes with custom close fog (e.g. Wynncraft Mist Woods).
+ * Post-process depth fog for biomes with custom close fog (Wynncraft's Mist Woods).
  * <p>
- * Reads the depth buffer, reconstructs linear distance, and applies linear fog
- * using the biome's EnvironmentAttributes fog start/end values. Only active when
- * the player is in a biome with close fog (mushroom_fields on Wynncraft).
- * <p>
- * Follows the same swap-texture + framebuffer + copy-back pattern as
- * {@link WynncraftSkyboxRenderer}.
+ * Reads the depth buffer, reconstructs linear distance, and applies linear fog using the biome's
+ * EnvironmentAttributes fog start/end values. Only active in mushroom_fields on Wynncraft.
  */
 public class WynncraftBiomeFogRenderer {
-	private static final CustomPass EMPTY_PASS = () -> {};
-
-	private static final String VERTEX_SOURCE = """
-		#version 330 core
-		in vec3 iris_Position;
-		in vec2 iris_UV0;
-		uniform mat4 projection;
-		out vec2 uv;
-		void main() {
-		    gl_Position = projection * vec4(iris_Position, 1.0);
-		    uv = iris_UV0;
-		}
-		""";
-
 	private static final String FRAGMENT_SOURCE = """
 		#version 330 core
 
@@ -60,9 +25,9 @@ public class WynncraftBiomeFogRenderer {
 		uniform sampler2D DepthTexNoTranslucents;
 		// 26.2+: raw Minecraft depth is reverse-Z; flip to conventional (sky = 1) to match InvProjMat
 		// (the undoRevZ'd projection Iris captures) and the sky/linearization math below.
-		float irisW_depth(sampler2D depthSampler, vec2 coord) { return 1.0 - texture(depthSampler, coord).r; }
+		#define irisW_depth(depthSampler, coord) (1.0 - texture(depthSampler, coord).r)
 		uniform sampler2D ColorTex;
-		uniform mat4 InvProjMat;
+		uniform mat4 gbufferProjectionInverse;
 		uniform float FogStart;
 		uniform float FogEnd;
 		uniform vec3 FogColor;
@@ -123,7 +88,7 @@ public class WynncraftBiomeFogRenderer {
 		    }
 
 		    // Reconstruct linear view-space distance from opaque depth
-		    vec4 viewPos = InvProjMat * vec4(uv * 2.0 - 1.0, opaqueDepth * 2.0 - 1.0, 1.0);
+		    vec4 viewPos = gbufferProjectionInverse * vec4(uv * 2.0 - 1.0, opaqueDepth * 2.0 - 1.0, 1.0);
 		    float linearDist = (abs(viewPos.w) > 1e-6) ? -viewPos.z / viewPos.w : 0.0;
 		    linearDist = max(linearDist, 0.0);
 
@@ -141,128 +106,49 @@ public class WynncraftBiomeFogRenderer {
 		    fragColor = vec4(mix(existing.rgb, fog, fogFactor), existing.a);
 		}
 		""";
-
-	private int width;
-	private int height;
-	private Program program;
-	private GlFramebuffer framebuffer;
-	private int swapTexture;
-
-	// Mutable state set before each render
-	private int depthTexId;
-	private int depthTexNoTranslucentsId;
-	private int colorTexId;
+	private final WynncraftPostPass pass;
+	private final Vector3f fogColor = new Vector3f();
+	private final Vector3f untintedFogColor = new Vector3f();
 	private float fogStart;
 	private float fogEnd;
 	private float opacity;
 	private float fogDensity;
 	private float sunTintReductionStrength;
 
-	public WynncraftBiomeFogRenderer(int width, int height) {
-		rebuild(width, height);
+	public WynncraftBiomeFogRenderer(PackSamplers samplers, FrameUniforms frameUniforms) {
+		this.pass = new WynncraftPostPass(samplers, frameUniforms, "wynncraftBiomeFog", FRAGMENT_SOURCE,
+			List.of("DepthTex", "DepthTexNoTranslucents", "ColorTex"), uniforms -> uniforms
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "FogStart", () -> this.fogStart)
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "FogEnd", () -> this.fogEnd)
+				.uniform3f(UniformUpdateFrequency.CUSTOM, "FogColor", () -> this.fogColor)
+				.uniform3f(UniformUpdateFrequency.CUSTOM, "UntintedFogColor", () -> this.untintedFogColor)
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "Opacity", () -> this.opacity)
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "FogDensity", () -> this.fogDensity)
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "SunTintReductionStrength", () -> this.sunTintReductionStrength));
 	}
 
-	public void rebuild(int width, int height) {
-		if (program != null) {
-			program.destroy();
-			program = null;
-			framebuffer.destroy();
-			framebuffer = null;
-			GlStateManager._deleteTexture(swapTexture);
-			swapTexture = 0;
-		}
-
-		this.width = width;
-		this.height = height;
-
-		ProgramBuilder builder = ProgramBuilder.begin("wynncraftBiomeFog",
-			VERTEX_SOURCE, null, FRAGMENT_SOURCE, ImmutableSet.of());
-
-		builder.uniformMatrix(UniformUpdateFrequency.ONCE, "projection",
-			() -> new Matrix4f(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, -1, -1, 0, 1));
-
-		builder.uniformMatrix(UniformUpdateFrequency.PER_FRAME, "InvProjMat", () -> {
-			Matrix4fc p = CapturedRenderingState.INSTANCE.getGbufferProjection();
-			return p != null ? new Matrix4f(p).invert() : new Matrix4f();
-		});
-
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "FogStart", () -> fogStart);
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "FogEnd", () -> fogEnd);
-		builder.uniform3f(UniformUpdateFrequency.PER_FRAME, "FogColor", () -> {
-			Vector3d c = CapturedRenderingState.INSTANCE.getFogColor();
-			return new org.joml.Vector3f((float) c.x, (float) c.y, (float) c.z);
-		});
-		builder.uniform3f(UniformUpdateFrequency.PER_FRAME, "UntintedFogColor", () -> {
-			Vector3d c = CapturedRenderingState.INSTANCE.getUntintedFogColor();
-			return new org.joml.Vector3f((float) c.x, (float) c.y, (float) c.z);
-		});
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "Opacity", () -> opacity);
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "FogDensity", () -> fogDensity);
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "SunTintReductionStrength", () -> sunTintReductionStrength);
-
-		builder.addDynamicSampler(() -> depthTexId, GlSampler.NEAREST, "DepthTex");
-		builder.addDynamicSampler(() -> depthTexNoTranslucentsId, GlSampler.NEAREST, "DepthTexNoTranslucents");
-		builder.addDynamicSampler(() -> colorTexId, GlSampler.NEAREST, "ColorTex");
-
-		swapTexture = GlStateManager._genTexture();
-		IrisRenderSystem.texImage2D(swapTexture, GL30C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA8,
-			width, height, 0, GL30C.GL_RGBA, GL30C.GL_UNSIGNED_BYTE, null);
-
-		this.framebuffer = new GlFramebuffer();
-		framebuffer.addColorAttachment(0, swapTexture);
-		this.program = builder.build();
+	public void prepare(GpuTextureView target) {
+		this.pass.prepare(target);
 	}
 
-	public void render(int depthTexId, int depthTexNoTranslucentsId, GlTexture colorTex, float fogStart, float fogEnd, float opacity, float fogDensity, float sunTintReductionStrength) {
+	public void render(GpuTextureView depthTex, GpuTextureView depthTexNoTranslucents, GpuTextureView colorTex, float fogStart, float fogEnd,
+					   float opacity, float fogDensity, float sunTintReductionStrength) {
 		if (opacity <= 0.001f || fogDensity <= 0.001f) return;
 
-		this.depthTexId = depthTexId;
-		this.depthTexNoTranslucentsId = depthTexNoTranslucentsId;
-		this.colorTexId = colorTex.iris$getGlId();
 		this.fogStart = fogStart;
 		this.fogEnd = fogEnd;
 		this.opacity = opacity;
 		this.fogDensity = fogDensity;
 		this.sunTintReductionStrength = sunTintReductionStrength;
+		Vector3d fog = CapturedRenderingState.INSTANCE.getFogColor();
+		this.fogColor.set((float) fog.x, (float) fog.y, (float) fog.z);
+		Vector3d untinted = CapturedRenderingState.INSTANCE.getUntintedFogColor();
+		this.untintedFogColor.set((float) untinted.x, (float) untinted.y, (float) untinted.z);
 
-		GpuBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(6);
-		var type = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).type();
-
-		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-			() -> "Wynncraft Biome Fog",
-			Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(),
-			Optional.empty())) {
-
-			pass.setPipeline(RenderSystem.getCompiledPipeline(COMPOSITE_PIPELINE));
-			pass.iris$setCustomPass(EMPTY_PASS);
-
-			program.use();
-			framebuffer.bind();
-
-			pass.setIndexBuffer(indices, type);
-			pass.setVertexBuffer(0, FullScreenQuadRenderer.INSTANCE.getQuad().slice());
-
-			pass.drawIndexed(6, 1, 0, 0, 0);
-		}
-		Program.unbind();
-
-		framebuffer.bindAsReadBuffer();
-		IrisRenderSystem.copyTexSubImage2D(colorTex.glId(), GL11C.GL_TEXTURE_2D,
-			0, 0, 0, 0, 0, width, height);
+		this.pass.render(colorTex, Map.of("DepthTex", depthTex, "DepthTexNoTranslucents", depthTexNoTranslucents, "ColorTex", colorTex));
 	}
 
 	public void destroy() {
-		if (program != null) {
-			program.destroy();
-			program = null;
-		}
-		if (framebuffer != null) {
-			framebuffer.destroy();
-			framebuffer = null;
-		}
-		if (swapTexture != 0) {
-			GlStateManager._deleteTexture(swapTexture);
-			swapTexture = 0;
-		}
+		this.pass.destroy();
 	}
 }

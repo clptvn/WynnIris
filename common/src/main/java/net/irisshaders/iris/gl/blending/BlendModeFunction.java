@@ -33,6 +33,27 @@ public enum BlendModeFunction {
 		}
 	}
 
+	public static int toVk(int glFactor) {
+		return switch (glFactor) {
+			case 0 -> 0;
+			case 1 -> 1;
+			case 0x300 -> 2;
+			case 0x301 -> 3;
+			case 0x306 -> 4;
+			case 0x307 -> 5;
+			case 0x302 -> 6;
+			case 0x303 -> 7;
+			case 0x304 -> 8;
+			case 0x305 -> 9;
+			case 0x8001 -> 10;
+			case 0x8002 -> 11;
+			case 0x8003 -> 12;
+			case 0x8004 -> 13;
+			case 0x308 -> 14;
+			default -> throw new IllegalArgumentException("unsupported blend factor: " + glFactor);
+		};
+	}
+
 	public int getGlId() {
 		return glId;
 	}

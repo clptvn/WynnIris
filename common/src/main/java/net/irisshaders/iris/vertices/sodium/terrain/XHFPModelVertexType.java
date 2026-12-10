@@ -1,6 +1,6 @@
 package net.irisshaders.iris.vertices.sodium.terrain;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
 
@@ -30,8 +30,7 @@ public class XHFPModelVertexType implements ChunkVertexType {
 	}
 
 	public static int encodeOld(float u, float v) {
-		return ((Math.round(u * TEXTURE_MAX_VALUE) & 0xFFFF) << 0) |
-			((Math.round(v * TEXTURE_MAX_VALUE) & 0xFFFF) << 16);
+		return ((Math.round(u * TEXTURE_MAX_VALUE) & 0xFFFF) << 0) | ((Math.round(v * TEXTURE_MAX_VALUE) & 0xFFFF) << 16);
 	}
 
 	@Override

@@ -3,6 +3,9 @@ package net.irisshaders.iris.shaderpack.option;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.irisshaders.iris.helpers.OptionalBoolean;
@@ -14,6 +17,7 @@ import net.irisshaders.iris.shaderpack.transform.line.LineTransform;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -55,33 +59,12 @@ public final class OptionAnnotatedSource {
 	private static final ImmutableSet<String> VALID_CONST_OPTION_NAMES;
 
 	static {
-		ImmutableSet.Builder<String> values = ImmutableSet.<String>builder().add(
-			"shadowMapResolution",
-			"shadowDistance",
-			"voxelDistance",
-			"shadowDistanceRenderMul",
-			"entityShadowDistanceMul",
-			"shadowIntervalSize",
-			"generateShadowMipmap",
-			"generateShadowColorMipmap",
-			"shadowHardwareFiltering",
-			"shadowtex0Mipmap",
-			"shadowtexMipmap",
-			"shadowtex1Mipmap",
-			"shadowtex0Nearest",
-			"shadowtexNearest",
-			"shadow0MinMagNearest",
-			"shadowtex1Nearest",
-			"shadow1MinMagNearest",
-			"wetnessHalflife",
-			"drynessHalflife",
-			"eyeBrightnessHalflife",
-			"centerDepthHalflife",
-			"sunPathRotation",
-			"ambientOcclusionLevel",
-			"superSamplingLevel",
-			"noiseTextureResolution"
-		);
+		ImmutableSet.Builder<String> values = ImmutableSet.<String>builder()
+			.add("shadowMapResolution", "shadowDistance", "voxelDistance", "shadowDistanceRenderMul", "entityShadowDistanceMul",
+				"shadowIntervalSize", "generateShadowMipmap", "generateShadowColorMipmap", "shadowHardwareFiltering", "shadowtex0Mipmap",
+				"shadowtexMipmap", "shadowtex1Mipmap", "shadowtex0Nearest", "shadowtexNearest", "shadow0MinMagNearest", "shadowtex1Nearest",
+				"shadow1MinMagNearest", "wetnessHalflife", "drynessHalflife", "eyeBrightnessHalflife", "centerDepthHalflife",
+				"sunPathRotation", "ambientOcclusionLevel", "superSamplingLevel", "noiseTextureResolution");
 
 		for (int i = 0; i < PackShadowDirectives.MAX_SHADOW_COLOR_BUFFERS_IRIS; i++) {
 			values.add("shadowcolor" + i + "Mipmap");
@@ -100,8 +83,8 @@ public final class OptionAnnotatedSource {
 	 * The content of each line within this shader source file.
 	 */
 	private final ImmutableList<String> lines;
-	private final ImmutableMap<Integer, BooleanOption> booleanOptions;
-	private final ImmutableMap<Integer, StringOption> stringOptions;
+	private final Int2ObjectMap<BooleanOption> booleanOptions;
+	private final Int2ObjectMap<StringOption> stringOptions;
 	/**
 	 * Optional diagnostic messages for each line. The parser may notice that though a shader pack
 	 * author may have intended for a line to be a valid option, Iris might have ignored it due to
@@ -110,7 +93,7 @@ public final class OptionAnnotatedSource {
 	 * These diagnostic messages provide reasons for why Iris decided to ignore a plausible option
 	 * line, as well as hints for how an invalid option line can be modified to be a valid one.
 	 */
-	private final ImmutableMap<Integer, String> diagnostics;
+	private final Int2ObjectMap<String> diagnostics;
 	/**
 	 * Keeps track of references to boolean #define options. Correlates the name of the #define
 	 * option to one of the lines it was referenced on.
@@ -149,18 +132,15 @@ public final class OptionAnnotatedSource {
 			parseLine(builder, index, line);
 		}
 
-		this.booleanOptions = builder.booleanOptions.build();
-		this.stringOptions = builder.stringOptions.build();
-		this.diagnostics = builder.diagnostics.build();
+		this.booleanOptions = Int2ObjectMaps.unmodifiable(builder.booleanOptions);
+		this.stringOptions = Int2ObjectMaps.unmodifiable(builder.stringOptions);
+		this.diagnostics = Int2ObjectMaps.unmodifiable(builder.diagnostics);
 		this.booleanDefineReferences = ImmutableMap.copyOf(builder.booleanDefineReferences);
 	}
 
 	private static void parseLine(AnnotationsBuilder builder, int index, String lineText) {
 		// Check to see if this line contains anything of interest before we try to parse it.
-		if (!lineText.contains("#define")
-			&& !lineText.contains("const")
-			&& !lineText.contains("#ifdef")
-			&& !lineText.contains("#ifndef")) {
+		if (!lineText.contains("#define") && !lineText.contains("const") && !lineText.contains("#ifdef") && !lineText.contains("#ifndef")) {
 			// Nothing of interest.
 			return;
 		}
@@ -195,8 +175,7 @@ public final class OptionAnnotatedSource {
 			return;
 		}
 
-		builder.booleanDefineReferences
-			.computeIfAbsent(name, n -> new IntArrayList()).add(index);
+		builder.booleanDefineReferences.computeIfAbsent(name, n -> new IntArrayList()).add(index);
 	}
 
 	private static void parseConst(AnnotationsBuilder builder, int index, ParsedString line) {
@@ -214,9 +193,8 @@ public final class OptionAnnotatedSource {
 		} else if (line.takeLiteral("bool")) {
 			isString = false;
 		} else {
-			builder.diagnostics.put(index, "Unexpected type declaration after const. " +
-				"Expected int, float, or bool. " +
-				"Vector const declarations cannot be configured using shader options.");
+			builder.diagnostics.put(index,
+				"Unexpected type declaration after const. " + "Expected int, float, or bool. " + "Vector const declarations cannot be configured using shader options.");
 			return;
 		}
 
@@ -228,8 +206,8 @@ public final class OptionAnnotatedSource {
 		String name = line.takeWord();
 
 		if (name == null) {
-			builder.diagnostics.put(index, "Expected name of option after type declaration, " +
-				"but an unexpected character was detected first.");
+			builder.diagnostics.put(index,
+				"Expected name of option after type declaration, " + "but an unexpected character was detected first.");
 			return;
 		}
 
@@ -277,14 +255,13 @@ public final class OptionAnnotatedSource {
 			} else if ("false".equals(value)) {
 				booleanValue = false;
 			} else {
-				builder.diagnostics.put(index, "Expected true or false as the value of a boolean const option, but got "
-					+ value + ".");
+				builder.diagnostics.put(index, "Expected true or false as the value of a boolean const option, but got " + value + ".");
 				return;
 			}
 
 			if (!VALID_CONST_OPTION_NAMES.contains(name)) {
-				builder.diagnostics.put(index, "This was a valid const boolean option declaration, but " + name +
-					" was not recognized as being a name of one of the configurable const options.");
+				builder.diagnostics.put(index,
+					"This was a valid const boolean option declaration, but " + name + " was not recognized as being a name of one of the configurable const options.");
 				return;
 			}
 
@@ -293,8 +270,8 @@ public final class OptionAnnotatedSource {
 		}
 
 		if (!VALID_CONST_OPTION_NAMES.contains(name)) {
-			builder.diagnostics.put(index, "This was a valid const option declaration, but " + name +
-				" was not recognized as being a name of one of the configurable const options.");
+			builder.diagnostics.put(index,
+				"This was a valid const option declaration, but " + name + " was not recognized as being a name of one of the configurable const options.");
 			return;
 		}
 
@@ -303,8 +280,8 @@ public final class OptionAnnotatedSource {
 		if (option != null) {
 			builder.stringOptions.put(index, option);
 		} else {
-			builder.diagnostics.put(index, "Ignoring this const option because it is missing an allowed values list" +
-				"in a comment, but is not a boolean const option.");
+			builder.diagnostics.put(index,
+				"Ignoring this const option because it is missing an allowed values list" + "in a comment, but is not a boolean const option.");
 		}
 	}
 
@@ -317,15 +294,13 @@ public final class OptionAnnotatedSource {
 
 		if (!line.takeLiteral("#define")) {
 			builder.diagnostics.put(index,
-				"This line contains an occurrence of \"#define\" " +
-					"but it wasn't in a place we expected, ignoring it.");
+				"This line contains an occurrence of \"#define\" " + "but it wasn't in a place we expected, ignoring it.");
 			return;
 		}
 
 		if (!line.takeSomeWhitespace()) {
 			builder.diagnostics.put(index,
-				"This line properly starts with a #define statement but doesn't have " +
-					"any whitespace characters after the #define.");
+				"This line properly starts with a #define statement but doesn't have " + "any whitespace characters after the #define.");
 			return;
 		}
 
@@ -333,8 +308,7 @@ public final class OptionAnnotatedSource {
 
 		if (name == null) {
 			builder.diagnostics.put(index,
-				"Invalid syntax after #define directive. " +
-					"No alphanumeric or underscore characters detected.");
+				"Invalid syntax after #define directive. " + "No alphanumeric or underscore characters detected.");
 			return;
 		}
 
@@ -358,44 +332,39 @@ public final class OptionAnnotatedSource {
 		} else if (!tookWhitespace) {
 			// Invalid syntax.
 			builder.diagnostics.put(index,
-				"Invalid syntax after #define directive. Only alphanumeric or underscore " +
-					"characters are allowed in option names.");
+				"Invalid syntax after #define directive. Only alphanumeric or underscore " + "characters are allowed in option names.");
 
 			return;
 		}
 
 		if (hasLeadingComment) {
 			builder.diagnostics.put(index,
-				"Ignoring potential non-boolean #define option since it has a leading comment. " +
-					"Leading comments (//) are only allowed on boolean #define options.");
+				"Ignoring potential non-boolean #define option since it has a leading comment. " + "Leading comments (//) are only allowed on boolean #define options.");
 			return;
 		}
 
 		String value = line.takeWordOrNumber();
 
 		if (value == null) {
-			builder.diagnostics.put(index, "Ignoring this #define directive because it doesn't appear to be a boolean #define, " +
-				"and its potential value wasn't a valid number or a valid word.");
+			builder.diagnostics.put(index,
+				"Ignoring this #define directive because it doesn't appear to be a boolean #define, " + "and its potential value wasn't a valid number or a valid word.");
 			return;
 		}
 
 		tookWhitespace = line.takeSomeWhitespace();
 
 		if (line.isEnd()) {
-			builder.diagnostics.put(index, "Ignoring this #define because it doesn't have a comment containing" +
-				" a list of allowed values afterwards, but it has a value so is therefore not a boolean.");
+			builder.diagnostics.put(index,
+				"Ignoring this #define because it doesn't have a comment containing" + " a list of allowed values afterwards, but it has a value so is therefore not a boolean.");
 			return;
 		} else if (!tookWhitespace) {
 			if (!line.takeComments()) {
 				builder.diagnostics.put(index,
-					"Invalid syntax after value #define directive. " +
-						"Invalid characters after number or word.");
+					"Invalid syntax after value #define directive. " + "Invalid characters after number or word.");
 				return;
 			}
 		} else if (!line.takeComments()) {
-			builder.diagnostics.put(index,
-				"Invalid syntax after value #define directive. " +
-					"Only comments may come after the value.");
+			builder.diagnostics.put(index, "Invalid syntax after value #define directive. " + "Only comments may come after the value.");
 			return;
 		}
 
@@ -404,8 +373,8 @@ public final class OptionAnnotatedSource {
 		StringOption option = StringOption.create(OptionType.DEFINE, name, comment, value);
 
 		if (option == null) {
-			builder.diagnostics.put(index, "Ignoring this #define because it is missing an allowed values list" +
-				"in a comment, but is not a boolean define.");
+			builder.diagnostics.put(index,
+				"Ignoring this #define because it is missing an allowed values list" + "in a comment, but is not a boolean define.");
 			return;
 		}
 
@@ -448,15 +417,15 @@ public final class OptionAnnotatedSource {
 		}
 	}
 
-	public ImmutableMap<Integer, BooleanOption> getBooleanOptions() {
+	public Int2ObjectMap<BooleanOption> getBooleanOptions() {
 		return booleanOptions;
 	}
 
-	public ImmutableMap<Integer, StringOption> getStringOptions() {
+	public Int2ObjectMap<StringOption> getStringOptions() {
 		return stringOptions;
 	}
 
-	public ImmutableMap<Integer, String> getDiagnostics() {
+	public Int2ObjectMap<String> getDiagnostics() {
 		return diagnostics;
 	}
 
@@ -482,22 +451,22 @@ public final class OptionAnnotatedSource {
 		return builder.build();
 	}
 
-	public LineTransform asTransform(OptionValues values) {
-		return (index, line) -> edit(values, index, line);
+	public LineTransform asTransform(OptionValues values, RealtimeSettings realtime) {
+		return (index, line) -> edit(values, realtime, index, line);
 	}
 
 	public String apply(OptionValues values) {
 		StringBuilder source = new StringBuilder();
 
 		for (int index = 0; index < lines.size(); index++) {
-			source.append(edit(values, index, lines.get(index)));
+			source.append(edit(values, RealtimeSettings.NONE, index, lines.get(index)));
 			source.append('\n');
 		}
 
 		return source.toString();
 	}
 
-	private String edit(OptionValues values, int index, String existing) {
+	private String edit(OptionValues values, RealtimeSettings realtime, int index, String existing) {
 		// See if it's a boolean option
 		BooleanOption booleanOption = booleanOptions.get(index);
 
@@ -508,7 +477,8 @@ public final class OptionAnnotatedSource {
 			} else if (booleanOption.getType() == OptionType.CONST) {
 				if (value != OptionalBoolean.DEFAULT) {
 					// Value will never be default here, but we're using orElse just to get a normal boolean out of it.
-					return editConst(existing, Boolean.toString(booleanOption.getDefaultValue()), Boolean.toString(value.orElse(booleanOption.getDefaultValue())));
+					return editConst(existing, Boolean.toString(booleanOption.getDefaultValue()),
+						Boolean.toString(value.orElse(booleanOption.getDefaultValue())));
 				} else {
 					return existing;
 				}
@@ -520,7 +490,11 @@ public final class OptionAnnotatedSource {
 		StringOption stringOption = stringOptions.get(index);
 
 		if (stringOption != null) {
-			return values.getStringValue(stringOption.getName()).map(value -> {
+			// Realtime options read their value from a uniform, so the source does not depend on the chosen value
+			Optional<String> currentValue = Optional.ofNullable(realtime.sourceValue(stringOption.getName()))
+				.or(() -> values.getStringValue(stringOption.getName()));
+
+			return currentValue.map(value -> {
 				if (stringOption.getType() == OptionType.DEFINE) {
 					return "#define " + stringOption.getName() + " " + value + " // OptionAnnotatedSource: Changed option";
 				} else if (stringOption.getType() == OptionType.CONST) {
@@ -551,15 +525,15 @@ public final class OptionAnnotatedSource {
 	}
 
 	private static class AnnotationsBuilder {
-		private final ImmutableMap.Builder<Integer, BooleanOption> booleanOptions;
-		private final ImmutableMap.Builder<Integer, StringOption> stringOptions;
-		private final ImmutableMap.Builder<Integer, String> diagnostics;
+		private final Int2ObjectMap<BooleanOption> booleanOptions;
+		private final Int2ObjectMap<StringOption> stringOptions;
+		private final Int2ObjectMap<String> diagnostics;
 		private final Map<String, IntList> booleanDefineReferences;
 
 		private AnnotationsBuilder() {
-			booleanOptions = ImmutableMap.builder();
-			stringOptions = ImmutableMap.builder();
-			diagnostics = ImmutableMap.builder();
+			booleanOptions = new Int2ObjectLinkedOpenHashMap<>();
+			stringOptions = new Int2ObjectLinkedOpenHashMap<>();
+			diagnostics = new Int2ObjectLinkedOpenHashMap<>();
 			booleanDefineReferences = new HashMap<>();
 		}
 	}

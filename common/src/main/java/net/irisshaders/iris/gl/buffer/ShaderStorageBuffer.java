@@ -1,104 +1,94 @@
 package net.irisshaders.iris.gl.buffer;
 
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import net.irisshaders.iris.gl.GLDebug;
-import net.irisshaders.iris.gl.IrisRenderSystem;
-import org.lwjgl.opengl.GL43C;
-import org.lwjgl.opengl.GL46C;
-import org.lwjgl.system.MemoryUtil;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import net.irisshaders.iris.Iris;
 
-import java.nio.ByteBuffer;
+public final class ShaderStorageBuffer implements AutoCloseable {
+	public static final int USAGE_STORAGE = 1 << 20;
+	private final int index;
+	private final BuiltShaderStorageInfo info;
+	private GpuBuffer buffer;
+	private boolean closed;
 
-// Do not extend GlResource, this is immutable.
-public class ShaderStorageBuffer {
-	protected final int index;
-	protected final BuiltShaderStorageInfo info;
-	protected final ByteBuffer content;
-	protected int id;
-	private long allocatedSize;
-
-	public ShaderStorageBuffer(int index, BuiltShaderStorageInfo info) {
-		this.id = IrisRenderSystem.createBuffers();
-		if (info.content() != null) {
-			content = MemoryUtil.memAlloc(info.content().length);
-			content.put(info.content());
-			content.flip();
-		} else {
-			content = null;
-		}
-		GLDebug.nameObject(GL43C.GL_BUFFER, id, "SSBO " + index);
+	public ShaderStorageBuffer(int index, BuiltShaderStorageInfo info, int width, int height) {
 		this.index = index;
 		this.info = info;
+		this.resize(width, height);
 	}
 
-	public final int getIndex() {
+	public int getIndex() {
 		return index;
 	}
 
-	public final long getSize() {
-		return info.size();
+	public long getSize() {
+		return this.buffer().size();
 	}
 
-	protected void destroy() {
-		IrisRenderSystem.bindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, index, 0);
-		// DO NOT use the GlStateManager version here! On Linux, it will attempt to clear the data using BufferData and cause GL errors.
-		IrisRenderSystem.deleteBuffers(id);
-		MemoryUtil.memFree(content);
+	public GpuBufferSlice slice() {
+		return this.buffer().slice();
 	}
 
-	public void bind() {
-		IrisRenderSystem.bindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, index, id);
+	public GpuBuffer buffer() {
+		if (this.closed) {
+			throw new IllegalStateException("storage buffer " + this.index + " is closed");
+		}
+
+		return this.buffer;
+	}
+
+	private void resize(int width, int height) {
+		long size = this.info.size();
+
+		if (this.info.relative()) {
+			if (width < 1 || height < 1 || !Float.isFinite(this.info.scaleX()) || !Float.isFinite(
+				this.info.scaleY()) || this.info.scaleX() <= 0 || this.info.scaleY() <= 0) {
+				throw new IllegalArgumentException("invalid relative SSBO dimensions: " + this.index);
+			}
+
+			long scaledWidth = Math.max(1, (long) (width * this.info.scaleX()));
+			long scaledHeight = Math.max(1, (long) (height * this.info.scaleY()));
+			size = Math.multiplyExact(size, Math.multiplyExact(scaledWidth, scaledHeight));
+		}
+
+		var replacement = Iris.getRenderBackend().createStorageBuffer("Iris SSBO " + this.index, size, this.info.content());
+
+		if (this.buffer != null) {
+			this.buffer.close();
+		}
+
+		this.buffer = replacement;
 	}
 
 	public void resizeIfRelative(int width, int height) {
-		if (!info.relative()) return;
+		this.buffer();
 
-		IrisRenderSystem.deleteBuffers(id);
-		int newId = GlStateManager._glGenBuffers();
-		GlStateManager._glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, newId);
-
-		// Calculation time
-		long newWidth = (long) (width * info.scaleX());
-		long newHeight = (long) (height * info.scaleY());
-		long finalSize = (newHeight * newWidth) * info.size();
-		IrisRenderSystem.bufferStorage(GL43C.GL_SHADER_STORAGE_BUFFER, finalSize, 0);
-		IrisRenderSystem.clearBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, GL43C.GL_R8, 0, finalSize, GL43C.GL_RED, GL43C.GL_BYTE, new int[]{0});
-		IrisRenderSystem.bindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, index, newId);
-		id = newId;
-		allocatedSize = finalSize;
-	}
-
-	public int getId() {
-		return id;
-	}
-
-	public void createStatic() {
-		GlStateManager._glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, getId());
-		IrisRenderSystem.bufferStorage(GL43C.GL_SHADER_STORAGE_BUFFER, info.size(), content == null ? 0 : GL46C.GL_DYNAMIC_STORAGE_BIT);
-		allocatedSize = info.size();
-		if (content != null) {
-			ByteBuffer initialContents = content.duplicate();
-			initialContents.rewind();
-			GlStateManager._glBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, 0, initialContents);
-		} else {
-			IrisRenderSystem.clearBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, GL43C.GL_R8, 0, info.size(), GL43C.GL_RED, GL43C.GL_BYTE, new int[]{0});
+		if (this.info.relative()) {
+			this.resize(width, height);
 		}
-		bind();
 	}
 
-	public long resetContents() {
-		if (allocatedSize <= 0) {
-			return 0;
+	/**
+	 * Recreates the buffer with its initial contents (zeros, or the data the pack declared), so a
+	 * reactivated ambience profile doesn't see state the previous profile left behind.
+	 */
+	public long resetContents(int width, int height) {
+		this.buffer();
+		this.resize(width, height);
+		return this.buffer.size();
+	}
+
+	@Override
+	public void close() {
+		if (this.closed) {
+			return;
 		}
 
-		GlStateManager._glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER, getId());
-		IrisRenderSystem.clearBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, GL43C.GL_R8, 0, allocatedSize, GL43C.GL_RED, GL43C.GL_BYTE, new int[]{0});
-		if (content != null) {
-			ByteBuffer initialContents = content.duplicate();
-			initialContents.rewind();
-			GlStateManager._glBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER, 0, initialContents);
+		this.closed = true;
+
+		if (this.buffer != null) {
+			this.buffer.close();
 		}
-		bind();
-		return allocatedSize;
 	}
+
 }

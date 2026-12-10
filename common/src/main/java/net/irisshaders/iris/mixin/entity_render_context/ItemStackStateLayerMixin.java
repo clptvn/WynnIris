@@ -168,10 +168,12 @@ public class ItemStackStateLayerMixin {
 
 	@Unique
 	private void iris$setupId(Item item, Identifier modelId) {
-		if (WorldRenderingSettings.INSTANCE.getItemIds() == null) return;
+		if (WorldRenderingSettings.INSTANCE.getItemIds() == null)
+			return;
 
 		if (item instanceof BlockItem blockItem && !(item instanceof SolidBucketItem)) {
-			if (WorldRenderingSettings.INSTANCE.getBlockStateIds() == null) return;
+			if (WorldRenderingSettings.INSTANCE.getBlockStateIds() == null)
+				return;
 
 			CapturedRenderingState.INSTANCE.setCurrentBlockEntity(1);
 			CapturedRenderingState.INSTANCE.setCurrentRenderedItemSkipsItemTint(blockItem.getBlock().defaultBlockState().getLightEmission() > 0);
@@ -180,7 +182,8 @@ public class ItemStackStateLayerMixin {
 		} else {
 			Identifier location = modelId != null ? modelId : BuiltInRegistries.ITEM.getKey(item);
 
-			CapturedRenderingState.INSTANCE.setCurrentRenderedItem(WorldRenderingSettings.INSTANCE.getItemIds().applyAsInt(new NamespacedId(location.getNamespace(), location.getPath())));
+			CapturedRenderingState.INSTANCE.setCurrentRenderedItem(
+				WorldRenderingSettings.INSTANCE.getItemIds().applyAsInt(new NamespacedId(location.getNamespace(), location.getPath())));
 		}
 	}
 }

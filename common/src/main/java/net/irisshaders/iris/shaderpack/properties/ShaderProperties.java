@@ -4,6 +4,8 @@ import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.objects.Object2BooleanMap;
 import it.unimi.dsi.fastutil.objects.Object2BooleanOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.irisshaders.iris.Iris;
@@ -58,7 +60,7 @@ public class ShaderProperties {
 	final CustomUniforms.Builder customUniforms = new CustomUniforms.Builder();
 	private final Map<String, List<String>> profiles = new LinkedHashMap<>();
 	private final Map<String, List<String>> subScreenOptions = new HashMap<>();
-	private final Map<String, Integer> subScreenColumnCount = new HashMap<>();
+	private final Object2IntMap<String> subScreenColumnCount = new Object2IntOpenHashMap<>();
 	// TODO: private Map<String, String> optifineVersionRequirements;
 	// TODO: Parse custom uniforms / variables
 	private final Object2ObjectMap<String, AlphaTest> alphaTestOverrides = new Object2ObjectOpenHashMap<>();
@@ -140,11 +142,15 @@ public class ShaderProperties {
 			}
 		}
 
+		// Only custom uniforms evaluated at runtime to read realtime settings
+		String customUniformContents = PropertiesPreprocessor.preprocessSource(contents, shaderPackOptions, environmentDefines, shaderPackOptions.getRealtimeSettings());
 		Properties preprocessed = new OrderBackedProperties();
 		Properties original = new OrderBackedProperties();
+		Properties customUniformProperties = new OrderBackedProperties();
 		try {
 			preprocessed.load(new StringReader(preprocessedContents));
 			original.load(new StringReader(contents));
+			customUniformProperties.load(new StringReader(customUniformContents));
 		} catch (IOException e) {
 			Iris.logger.error("Error loading shaders.properties!", e);
 		}
@@ -238,7 +244,9 @@ public class ShaderProperties {
 			// TODO: Custom uniforms
 
 			handlePassDirective("scale.", key, value, pass -> {
-				float scale, offsetX = 0.0f, offsetY = 0.0f;
+				float scale;
+				float offsetX = 0.0f;
+				float offsetY = 0.0f;
 				String[] parts = value.split(" ");
 
 				try {
@@ -295,7 +303,8 @@ public class ShaderProperties {
 				Optional<AlphaTestFunction> function = AlphaTestFunction.fromString(parts[0]);
 
 				if (function.isEmpty()) {
-					Iris.logger.error("Unable to parse alpha test directive for " + pass + ", unknown alpha test function " + parts[0] + ": " + value);
+					Iris.logger.error(
+						"Unable to parse alpha test directive for " + pass + ", unknown alpha test function " + parts[0] + ": " + value);
 					return;
 				}
 
@@ -315,7 +324,8 @@ public class ShaderProperties {
 				if (pass.contains(".")) {
 
 					if (!IrisRenderSystem.supportsBufferBlending()) {
-						throw new RuntimeException("Buffer blending is not supported on this platform, however it was attempted to be used!");
+						throw new RuntimeException(
+							"Buffer blending is not supported on this platform, however it was attempted to be used!");
 					}
 
 					String[] parts = pass.split("\\.");
@@ -336,7 +346,8 @@ public class ShaderProperties {
 					}
 
 					if ("off".equals(value)) {
-						bufferBlendOverrides.computeIfAbsent(parts[0], list -> new ArrayList<>()).add(new BufferBlendInformation(index, null));
+						bufferBlendOverrides.computeIfAbsent(parts[0], list -> new ArrayList<>())
+							.add(new BufferBlendInformation(index, null));
 						return;
 					}
 
@@ -349,7 +360,8 @@ public class ShaderProperties {
 						i++;
 					}
 
-					bufferBlendOverrides.computeIfAbsent(parts[0], list -> new ArrayList<>()).add(new BufferBlendInformation(index, new BlendMode(modes[0], modes[1], modes[2], modes[3])));
+					bufferBlendOverrides.computeIfAbsent(parts[0], list -> new ArrayList<>())
+						.add(new BufferBlendInformation(index, new BlendMode(modes[0], modes[1], modes[2], modes[3])));
 
 					return;
 				}
@@ -387,7 +399,8 @@ public class ShaderProperties {
 				int trueIndex;
 				long trueSize;
 				boolean isRelative;
-				float scaleX, scaleY;
+				float scaleX;
+				float scaleY;
 				String[] parts = value.split(" ");
 				if (parts.length <= 2) {
 					try {
@@ -464,15 +477,30 @@ public class ShaderProperties {
 					if (parts.length == 6) {
 						// 1D texture handling
 						type = TextureType.TEXTURE_1D;
-						irisCustomTextures.put(newSamplerName, new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)), InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new), Integer.parseInt(parts[3]), 0, 0, PixelFormat.fromString(parts[4]).orElseThrow(IllegalArgumentException::new), PixelType.fromString(parts[5]).orElseThrow(IllegalArgumentException::new)));
+						irisCustomTextures.put(newSamplerName,
+							new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)),
+								InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new),
+								Integer.parseInt(parts[3]), 0, 0,
+								PixelFormat.fromString(parts[4]).orElseThrow(IllegalArgumentException::new),
+								PixelType.fromString(parts[5]).orElseThrow(IllegalArgumentException::new)));
 					} else if (parts.length == 7) {
 						// 2D texture handling
 						type = TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT));
-						irisCustomTextures.put(newSamplerName, new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)), InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new), Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), 0, PixelFormat.fromString(parts[5]).orElseThrow(IllegalArgumentException::new), PixelType.fromString(parts[6]).orElseThrow(IllegalArgumentException::new)));
+						irisCustomTextures.put(newSamplerName,
+							new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)),
+								InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new),
+								Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), 0,
+								PixelFormat.fromString(parts[5]).orElseThrow(IllegalArgumentException::new),
+								PixelType.fromString(parts[6]).orElseThrow(IllegalArgumentException::new)));
 					} else if (parts.length == 8) {
 						// 3D texture handling
 						type = TextureType.TEXTURE_3D;
-						irisCustomTextures.put(newSamplerName, new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)), InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new), Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), Integer.parseInt(parts[5]), PixelFormat.fromString(parts[6]).orElseThrow(IllegalArgumentException::new), PixelType.fromString(parts[7]).orElseThrow(IllegalArgumentException::new)));
+						irisCustomTextures.put(newSamplerName,
+							new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)),
+								InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new),
+								Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), Integer.parseInt(parts[5]),
+								PixelFormat.fromString(parts[6]).orElseThrow(IllegalArgumentException::new),
+								PixelType.fromString(parts[7]).orElseThrow(IllegalArgumentException::new)));
 					} else {
 						Iris.logger.warn("Unknown texture directive for " + key + ": " + value);
 					}
@@ -494,13 +522,28 @@ public class ShaderProperties {
 					// Raw texture handling
 					if (parts.length == 6) {
 						// 1D texture handling
-						irisCustomTextures.put(samplerName, new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)), InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new), Integer.parseInt(parts[3]), 0, 0, PixelFormat.fromString(parts[4]).orElseThrow(IllegalArgumentException::new), PixelType.fromString(parts[5]).orElseThrow(IllegalArgumentException::new)));
+						irisCustomTextures.put(samplerName,
+							new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)),
+								InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new),
+								Integer.parseInt(parts[3]), 0, 0,
+								PixelFormat.fromString(parts[4]).orElseThrow(IllegalArgumentException::new),
+								PixelType.fromString(parts[5]).orElseThrow(IllegalArgumentException::new)));
 					} else if (parts.length == 7) {
 						// 2D texture handling
-						irisCustomTextures.put(samplerName, new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)), InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new), Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), 0, PixelFormat.fromString(parts[5]).orElseThrow(IllegalArgumentException::new), PixelType.fromString(parts[6]).orElseThrow(IllegalArgumentException::new)));
+						irisCustomTextures.put(samplerName,
+							new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)),
+								InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new),
+								Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), 0,
+								PixelFormat.fromString(parts[5]).orElseThrow(IllegalArgumentException::new),
+								PixelType.fromString(parts[6]).orElseThrow(IllegalArgumentException::new)));
 					} else if (parts.length == 8) {
 						// 3D texture handling
-						irisCustomTextures.put(samplerName, new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)), InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new), Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), Integer.parseInt(parts[5]), PixelFormat.fromString(parts[6]).orElseThrow(IllegalArgumentException::new), PixelType.fromString(parts[7]).orElseThrow(IllegalArgumentException::new)));
+						irisCustomTextures.put(samplerName,
+							new TextureDefinition.RawDefinition(parts[0], TextureType.valueOf(parts[1].toUpperCase(Locale.ROOT)),
+								InternalTextureFormat.fromString(parts[2]).orElseThrow(IllegalArgumentException::new),
+								Integer.parseInt(parts[3]), Integer.parseInt(parts[4]), Integer.parseInt(parts[5]),
+								PixelFormat.fromString(parts[6]).orElseThrow(IllegalArgumentException::new),
+								PixelType.fromString(parts[7]).orElseThrow(IllegalArgumentException::new)));
 					} else {
 						Iris.logger.warn("Unknown texture directive for " + key + ": " + value);
 					}
@@ -515,9 +558,9 @@ public class ShaderProperties {
 				String[] parts = value.split(" ");
 				String key2 = key.substring(6);
 
-				if (irisCustomImages.size() > 15) {
-					Iris.logger.error("Only up to 16 images are allowed, but tried to add another image! " + key);
-					return;
+				if (irisCustomImages.size() >= 16) {
+					throw new IllegalArgumentException(
+						"Shader pack exceeds Iris's limit of 16 custom images in shaders.properties: cannot declare '" + key2 + "' as custom image " + (irisCustomImages.size() + 1) + ". Reduce the number of image declarations or disable shader options that add custom images.");
 				}
 
 				ImageInformation image;
@@ -531,7 +574,8 @@ public class ShaderProperties {
 				PixelType pixelType = PixelType.fromString(parts[3]).orElse(null);
 
 				if (format == null || internalFormat == null || pixelType == null) {
-					Iris.logger.error("Image " + key2 + " is invalid! Format: " + format + " Internal format: " + internalFormat + " Pixel type: " + pixelType);
+					Iris.logger.error(
+						"Image " + key2 + " is invalid! Format: " + format + " Internal format: " + internalFormat + " Pixel type: " + pixelType);
 				}
 
 				boolean clear = Boolean.parseBoolean(parts[4]);
@@ -541,10 +585,13 @@ public class ShaderProperties {
 				if (relative) { // Is relative?
 					float relativeWidth = Float.parseFloat(parts[6]);
 					float relativeHeight = Float.parseFloat(parts[7]);
-					image = new ImageInformation(key2, samplerName, TextureType.TEXTURE_2D, format, internalFormat, pixelType, 0, 0, 0, clear, true, relativeWidth, relativeHeight);
+					image = new ImageInformation(key2, samplerName, TextureType.TEXTURE_2D, format, internalFormat, pixelType, 0, 0, 0,
+						clear, true, relativeWidth, relativeHeight);
 				} else {
 					TextureType type;
-					int width, height, depth;
+					int width;
+					int height;
+					int depth;
 					if (parts.length == 7) {
 						type = TextureType.TEXTURE_1D;
 						width = Integer.parseInt(parts[6]);
@@ -564,40 +611,22 @@ public class ShaderProperties {
 						Iris.logger.error("Unknown image type! " + key2 + " = " + value);
 						return;
 					}
-					image = new ImageInformation(key2, samplerName, type, format, internalFormat, pixelType, width, height, depth, clear, false, 0, 0);
+					image = new ImageInformation(key2, samplerName, type, format, internalFormat, pixelType, width, height, depth, clear,
+						false, 0, 0);
 				}
 
 				irisCustomImages.add(image);
 			});
 
-			handleTwoArgDirective("flip.", key, value, (pass, buffer) -> handleBooleanValue(key, value, shouldFlip -> explicitFlips.computeIfAbsent(pass, _pass -> new Object2BooleanOpenHashMap<>())
-				.put(buffer, shouldFlip)));
-
-			handlePassDirective("variable.", key, value, pass -> {
-				String[] parts = pass.split("\\.");
-				if (parts.length != 2) {
-					Iris.logger.warn("Custom variables should take the form of `variable.<type>.<name> = <expression>. Ignoring " + key);
-					return;
-				}
-
-				customUniforms.addVariable(parts[0], parts[1], value, false);
-			});
-
-			handlePassDirective("uniform.", key, value, pass -> {
-				String[] parts = pass.split("\\.");
-				if (parts.length != 2) {
-					Iris.logger.warn("Custom uniforms should take the form of `uniform.<type>.<name> = <expression>. Ignoring " + key);
-					return;
-				}
-
-				customUniforms.addVariable(parts[0], parts[1], value, true);
-			});
+			handleTwoArgDirective("flip.", key, value, (pass, buffer) -> handleBooleanValue(key, value,
+				shouldFlip -> explicitFlips.computeIfAbsent(pass, _pass -> new Object2BooleanOpenHashMap<>()).put(buffer, shouldFlip)));
 
 			// TODO: Buffer size directives
 			// TODO: Conditional program enabling directives
 		});
 
-		// We need to use a non-preprocessed property file here since we don't want any weird preprocessor changes to be applied to the screen/value layout.
+		// We need to use a non-preprocessed property file here since we don't want any weird preprocessor changes to be applied to the
+		// screen/value layout.
 		original.forEach((keyObject, valueObject) -> {
 			String key = (String) keyObject;
 			String value = (String) valueObject;
@@ -621,6 +650,31 @@ public class ShaderProperties {
 			handleWhitespacedListDirective(key, value, "screen", options -> mainScreenOptions = options);
 			handlePrefixedWhitespacedListDirective("screen.", key, value, subScreenOptions::put);
 		});
+
+		customUniformProperties.forEach((keyObject, valueObject) -> {
+			String key = (String) keyObject;
+			String value = (String) valueObject;
+
+			handlePassDirective("variable.", key, value, pass -> {
+				String[] parts = pass.split("\\.");
+				if (parts.length != 2) {
+					Iris.logger.warn("Custom variables should take the form of `variable.<type>.<name> = <expression>. Ignoring " + key);
+					return;
+				}
+
+				customUniforms.addVariable(parts[0], parts[1], value, false);
+			});
+
+			handlePassDirective("uniform.", key, value, pass -> {
+				String[] parts = pass.split("\\.");
+				if (parts.length != 2) {
+					Iris.logger.warn("Custom uniforms should take the form of `uniform.<type>.<name> = <expression>. Ignoring " + key);
+					return;
+				}
+
+				customUniforms.addVariable(parts[0], parts[1], value, true);
+			});
+		});
 	}
 
 	private static void handleBooleanValue(String key, String value, BooleanConsumer handler) {
@@ -629,23 +683,25 @@ public class ShaderProperties {
 		} else if ("false".equals(value) || "0".equals(value)) {
 			handler.accept(false);
 		} else {
-			Iris.logger.warn("Unexpected value for boolean key " + key + " in shaders.properties: got " + value + ", but expected either true or false");
+			Iris.logger.warn(
+				"Unexpected value for boolean key " + key + " in shaders.properties: got " + value + ", but expected either true or " + "false");
 		}
 	}
 
-		private static void handleBooleanDirective(String key, String value, String expectedKey, Consumer<OptionalBoolean> handler) {
-			if (!expectedKey.equals(key)) {
-				return;
-			}
-
-			if ("true".equals(value) || "1".equals(value)) {
-				handler.accept(OptionalBoolean.TRUE);
-			} else if ("false".equals(value) || "0".equals(value)) {
-				handler.accept(OptionalBoolean.FALSE);
-			} else {
-				Iris.logger.warn("Unexpected value for boolean key " + key + " in shaders.properties: got " + value + ", but expected either true or false");
-			}
+	private static void handleBooleanDirective(String key, String value, String expectedKey, Consumer<OptionalBoolean> handler) {
+		if (!expectedKey.equals(key)) {
+			return;
 		}
+
+		if ("true".equals(value) || "1".equals(value)) {
+			handler.accept(OptionalBoolean.TRUE);
+		} else if ("false".equals(value) || "0".equals(value)) {
+			handler.accept(OptionalBoolean.FALSE);
+		} else {
+			Iris.logger.warn(
+				"Unexpected value for boolean key " + key + " in shaders.properties: got " + value + ", but expected either true or " + "false");
+		}
+	}
 
 	private static boolean handleIntDirective(String key, String value, String expectedKey, Consumer<Integer> handler) {
 		if (!expectedKey.equals(key)) {
@@ -657,13 +713,15 @@ public class ShaderProperties {
 
 			handler.accept(result);
 		} catch (NumberFormatException nex) {
-			Iris.logger.warn("Unexpected value for integer key " + key + " in shaders.properties: got " + value + ", but expected an integer");
+			Iris.logger.warn(
+				"Unexpected value for integer key " + key + " in shaders.properties: got " + value + ", but expected an integer");
 		}
 
 		return true;
 	}
 
-	private static boolean handleAffixedIntDirective(String prefix, String suffix, String key, String value, BiConsumer<String, Integer> handler) {
+	private static boolean handleAffixedIntDirective(String prefix, String suffix, String key, String value,
+		BiConsumer<String, Integer> handler) {
 		if (key.startsWith(prefix) && key.endsWith(suffix)) {
 			int substrBegin = prefix.length();
 			int substrEnd = key.length() - suffix.length();
@@ -679,7 +737,8 @@ public class ShaderProperties {
 
 				handler.accept(affixStrippedKey, result);
 			} catch (NumberFormatException nex) {
-				Iris.logger.warn("Unexpected value for integer key " + key + " in shaders.properties: got " + value + ", but expected an integer");
+				Iris.logger.warn(
+					"Unexpected value for integer key " + key + " in shaders.properties: got " + value + ", but expected an integer");
 			}
 
 			return true;
@@ -714,7 +773,8 @@ public class ShaderProperties {
 		handler.accept(Arrays.asList(elements));
 	}
 
-	private static void handlePrefixedWhitespacedListDirective(String prefix, String key, String value, BiConsumer<String, List<String>> handler) {
+	private static void handlePrefixedWhitespacedListDirective(String prefix, String key, String value,
+		BiConsumer<String, List<String>> handler) {
 		if (key.startsWith(prefix)) {
 			String prefixStrippedKey = key.substring(prefix.length());
 			String[] elements = value.split(" +");
@@ -971,7 +1031,7 @@ public class ShaderProperties {
 		return Optional.ofNullable(mainScreenColumnCount);
 	}
 
-	public Map<String, Integer> getSubScreenColumnCount() {
+	public Object2IntMap<String> getSubScreenColumnCount() {
 		return subScreenColumnCount;
 	}
 

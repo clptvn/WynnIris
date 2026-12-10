@@ -1,17 +1,14 @@
 package net.irisshaders.iris.pbr;
 
-import com.mojang.renderpearl.api.textures.GpuTextureView;
-import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import net.irisshaders.iris.Iris;
-import net.irisshaders.iris.gl.IrisRenderSystem;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
 import net.irisshaders.iris.gl.state.StateUpdateNotifiers;
-import net.irisshaders.iris.gl.texture.TextureType;
-import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import org.jetbrains.annotations.Nullable;
 
-public class TextureTracker {
+import java.util.Map;
+import java.util.WeakHashMap;
+
+public final class TextureTracker {
 	public static final TextureTracker INSTANCE = new TextureTracker();
 
 	private static Runnable bindTextureListener;
@@ -20,23 +17,50 @@ public class TextureTracker {
 		StateUpdateNotifiers.bindTextureNotifier = listener -> bindTextureListener = listener;
 	}
 
-	private final Int2ObjectMap<AbstractTexture> textures = new Int2ObjectOpenHashMap<>();
+	private final Map<GpuTexture, Object> textures = new WeakHashMap<>();
+	private final Map<GpuTexture, Integer> identities = new WeakHashMap<>();
+	private GpuTexture boundTexture;
+	private int nextIdentity = 1;
 
-	private boolean lockBindCallback;
-
-	private TextureTracker() {
+	public int identity(GpuTexture texture) {
+		return texture == null ? 0 : this.identities.computeIfAbsent(texture, unused -> this.nextIdentity++);
 	}
 
-	public void trackTexture(int id, AbstractTexture texture) {
-		textures.put(id, texture);
+	public void trackTexture(GpuTexture texture, Object owner) {
+		this.textures.put(texture, owner);
 	}
 
-	@Nullable
-	public AbstractTexture getTexture(int id) {
-		return textures.get(id);
+	public @Nullable Object getTexture(GpuTexture texture) {
+		return this.textures.get(texture);
 	}
 
-	public void onDeleteTexture(int id) {
-		textures.remove(id);
+	public @Nullable GpuTexture getBoundTexture() {
+		return this.boundTexture;
+	}
+
+	public void bindTexture(@Nullable GpuTexture texture) {
+		if (this.boundTexture == texture) {
+			return;
+		}
+
+		this.boundTexture = texture;
+
+		if (bindTextureListener != null) {
+			bindTextureListener.run();
+		}
+	}
+
+	public void onDeleteTexture(GpuTexture texture) {
+		this.textures.remove(texture);
+		this.identities.remove(texture);
+
+		if (this.boundTexture == texture) {
+			this.bindTexture(null);
+		}
+	}
+
+	public void onDeleteTexture(int glId) {
+		var deleted = this.textures.keySet().stream().filter(t -> t instanceof GlTexture gl && gl.glId() == glId).toList();
+		deleted.forEach(this::onDeleteTexture);
 	}
 }

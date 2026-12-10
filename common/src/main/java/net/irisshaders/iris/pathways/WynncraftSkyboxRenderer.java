@@ -1,31 +1,16 @@
 package net.irisshaders.iris.pathways;
 
-import com.google.common.collect.ImmutableSet;
-import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.renderpearl.backend.opengl.GlTexture;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import net.irisshaders.iris.gl.IrisRenderSystem;
-import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
-import net.irisshaders.iris.gl.program.Program;
-import net.irisshaders.iris.gl.program.ProgramBuilder;
-import net.irisshaders.iris.gl.sampler.GlSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import net.irisshaders.iris.compat.dh.DHCompat;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
-import net.irisshaders.iris.mixinterface.CustomPass;
-import net.irisshaders.iris.uniforms.CapturedRenderingState;
+import net.irisshaders.iris.gui.option.IrisVideoSettings;
+import net.irisshaders.iris.samplers.PackSamplers;
+import net.irisshaders.iris.uniforms.buffer.FrameUniforms;
 import net.minecraft.client.Minecraft;
-import org.joml.Matrix4f;
-import org.joml.Matrix4fc;
-import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL30C;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.Optional;
-import java.util.OptionalInt;
-
-import static net.irisshaders.iris.pipeline.CompositeRenderer.COMPOSITE_PIPELINE;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Renders Wynncraft custom skybox effects as post-process passes.
@@ -45,27 +30,10 @@ import static net.irisshaders.iris.pipeline.CompositeRenderer.COMPOSITE_PIPELINE
  * </ol>
  * <p>
  * Both passes share one program; the {@code Mode} uniform selects the branch.
- * Follows the {@link net.irisshaders.iris.pathways.colorspace.ColorSpaceFragmentConverter}
- * pattern: swap texture + framebuffer → draw fullscreen quad → copy back.
  */
 public class WynncraftSkyboxRenderer {
-	private static final CustomPass EMPTY_PASS = () -> {};
-
-	// Vertex shader: same as colorSpace.vsh — transforms quad position and passes UV.
-	private static final String VERTEX_SOURCE = """
-		#version 330 core
-		in vec3 iris_Position;
-		in vec2 iris_UV0;
-		uniform mat4 projection;
-		out vec2 uv;
-		void main() {
-		    gl_Position = projection * vec4(iris_Position, 1.0);
-		    uv = iris_UV0;
-		}
-		""";
-
-	// Fragment shader: reads detection texture, depth buffer, reconstructs world direction,
-	// computes procedural skybox, blends with existing color.
+	// Fragment shader: reads the depth buffer, reconstructs the world direction, computes the
+	// procedural skybox and blends it with the existing color.
 	private static final String FRAGMENT_SOURCE = """
 		#version 330 core
 
@@ -75,12 +43,12 @@ public class WynncraftSkyboxRenderer {
 		uniform sampler2D VoxyDepthTex;
 		// 26.2+: Minecraft depth buffers are reverse-Z (near = 1, far/sky = 0). Iris only undoes that
 		// inside shader-pack GLSL (DepthTransformer), so this hand-built pass flips every raw depth read
-		// back to conventional depth (near = 0, sky = 1). InvProjMat is the undoRevZ'd projection that
+		// back to conventional depth (near = 0, sky = 1). gbufferProjectionInverse is the undoRevZ'd projection that
 		// Iris captures, so the depth*2-1 reconstruction below stays valid. DH/Voxy depth is treated the
 		// same way, matching DepthTransformer's list of inverted depth samplers.
-		float irisW_depth(sampler2D depthSampler, vec2 coord) { return 1.0 - texture(depthSampler, coord).r; }
-		uniform mat4 InvProjMat;
-		uniform mat4 InvViewMat;
+		#define irisW_depth(depthSampler, coord) (1.0 - texture(depthSampler, coord).r)
+		uniform mat4 gbufferProjectionInverse;
+		uniform mat4 gbufferModelViewInverse;
 		uniform float GameTime;
 		uniform float Opacity;
 		uniform float SceneDarkening;
@@ -486,11 +454,11 @@ public class WynncraftSkyboxRenderer {
 		    }
 
 		    // Reconstruct view-space position and world direction once — needed by both modes.
-		    vec4 viewPos = InvProjMat * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+		    vec4 viewPos = gbufferProjectionInverse * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
 		    float linearDist = (abs(viewPos.w) > 1e-6) ? -viewPos.z / viewPos.w : 0.0;
 		    linearDist = max(linearDist, 0.0);
 		    vec3 viewDir = (abs(viewPos.w) > 1e-6) ? viewPos.xyz / viewPos.w : vec3(0.0, 0.0, -1.0);
-		    vec3 worldDir = normalize((InvViewMat * vec4(viewDir, 0.0)).xyz);
+		    vec3 worldDir = normalize((gbufferModelViewInverse * vec4(viewDir, 0.0)).xyz);
 		    float skyTime = GameTime * 12000.0;
 
 		    if (Mode == 0) {
@@ -577,171 +545,71 @@ public class WynncraftSkyboxRenderer {
 		    fragColor = vec4(tinted, 1.0);
 		}
 		""";
-
-	private int width;
-	private int height;
-	private Program program;
-	private GlFramebuffer framebuffer;
-	private int swapTexture;
-
-	// Mutable state set before each render
-	private int depthTexId;
-	private int dhDepthTexId; // DH depth texture (0 if DH not present)
-	private boolean hasDH;
-	private int voxyDepthTexId; // Voxy LOD depth texture (0 if Voxy not present/active)
-	private boolean hasVoxy;
-	private int colorTexId; // main color texture (read source — NOT swapTexture)
+	private final WynncraftPostPass pass;
 	private float gameTime;
 	private float opacity;
 	private int skyboxId;
-	private int mode; // 0 = sky paint, 1 = scene effects
+	private boolean hasDH;
+	// 0 = sky paint, 1 = scene effects
+	private int mode;
 
-	public WynncraftSkyboxRenderer(int width, int height) {
-		rebuild(width, height);
+	public WynncraftSkyboxRenderer(PackSamplers samplers, FrameUniforms frameUniforms) {
+		this.pass = new WynncraftPostPass(samplers, frameUniforms, "wynncraftSkybox", FRAGMENT_SOURCE,
+			List.of("DepthTex", "ColorTex", "DhDepthTex", "VoxyDepthTex"), uniforms -> uniforms
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "GameTime", () -> this.gameTime)
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "Opacity", () -> this.opacity)
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "SceneDarkening", () -> IrisVideoSettings.wynncraftSceneDarkening / 100.0f)
+				// Scales tint and fog distance for DH and extended render distances (512 without either).
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "LodFarPlane", () -> {
+					float dhFar = DHCompat.getFarPlane();
+					float vanillaFar = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0f;
+					return Math.max(Math.max(dhFar, vanillaFar * 1.5f), 512.0f);
+				})
+				.uniform1i(UniformUpdateFrequency.CUSTOM, "SkyboxId", () -> this.skyboxId)
+				// DH LOD terrain never writes Minecraft's depth, so the sky test also checks DH's depth.
+				.uniform1b(UniformUpdateFrequency.CUSTOM, "HasDH", () -> this.hasDH)
+				// ponytail: Voxy has no 26.4 build, so its depth input is unused; wire it up when Voxy ships.
+				.uniform1b(UniformUpdateFrequency.CUSTOM, "HasVoxy", () -> false)
+				.uniform1i(UniformUpdateFrequency.CUSTOM, "Mode", () -> this.mode));
 	}
 
-	public void rebuild(int width, int height) {
-		if (program != null) {
-			program.destroy();
-			program = null;
-			framebuffer.destroy();
-			framebuffer = null;
-			GlStateManager._deleteTexture(swapTexture);
-			swapTexture = 0;
-		}
-
-		this.width = width;
-		this.height = height;
-
-		ProgramBuilder builder = ProgramBuilder.begin("wynncraftSkybox",
-			VERTEX_SOURCE, null, FRAGMENT_SOURCE, ImmutableSet.of());
-
-		// Projection matrix (same as ColorSpaceFragmentConverter)
-		builder.uniformMatrix(UniformUpdateFrequency.ONCE, "projection",
-			() -> new Matrix4f(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, -1, -1, 0, 1));
-
-		// Inverse matrices with null guards
-		builder.uniformMatrix(UniformUpdateFrequency.PER_FRAME, "InvProjMat", () -> {
-			Matrix4fc p = CapturedRenderingState.INSTANCE.getGbufferProjection();
-			return p != null ? new Matrix4f(p).invert() : new Matrix4f();
-		});
-		builder.uniformMatrix(UniformUpdateFrequency.PER_FRAME, "InvViewMat", () -> {
-			Matrix4fc v = CapturedRenderingState.INSTANCE.getGbufferModelView();
-			return v != null ? new Matrix4f(v).invert() : new Matrix4f();
-		});
-
-		// Dynamic uniforms
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "GameTime", () -> gameTime);
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "Opacity", () -> opacity);
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "SceneDarkening",
-			() -> net.irisshaders.iris.gui.option.IrisVideoSettings.wynncraftSceneDarkening / 100.0f);
-		// LOD far plane: scales tinting/fog distance for DH/Bobby/Voxy compatibility.
-		// When no LOD mod: 512 (vanilla default). When DH: uses DH far plane.
-		// When Bobby extends render distance: accounts for the larger vanilla distance.
-		builder.uniform1f(UniformUpdateFrequency.PER_FRAME, "LodFarPlane", () -> {
-			float dhFar = net.irisshaders.iris.compat.dh.DHCompat.getFarPlane();
-			float vanillaFar = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0f;
-			return Math.max(Math.max(dhFar, vanillaFar * 1.5f), 512.0f);
-		});
-		builder.uniform1i(UniformUpdateFrequency.PER_FRAME, "SkyboxId", () -> this.skyboxId);
-		// DH depth integration — when DH is present, check its depth to avoid overlaying skybox on LOD terrain
-		builder.uniform1i(UniformUpdateFrequency.PER_FRAME, "HasDH", () -> this.hasDH ? 1 : 0);
-		// Voxy depth integration — same as DH: Voxy LOD terrain never writes vanilla depth under Iris
-		builder.uniform1i(UniformUpdateFrequency.PER_FRAME, "HasVoxy", () -> this.hasVoxy ? 1 : 0);
-		// Mode: 0 = sky paint (pre-translucent), 1 = scene effects (end of frame)
-		builder.uniform1i(UniformUpdateFrequency.PER_FRAME, "Mode", () -> this.mode);
-
-		// Samplers
-		builder.addDynamicSampler(() -> depthTexId, GlSampler.NEAREST, "DepthTex");
-		builder.addDynamicSampler(() -> dhDepthTexId > 0 ? dhDepthTexId : depthTexId, GlSampler.NEAREST, "DhDepthTex");
-		builder.addDynamicSampler(() -> voxyDepthTexId > 0 ? voxyDepthTexId : depthTexId, GlSampler.NEAREST, "VoxyDepthTex");
-
-		// ColorTex reads the main color texture (set per-frame via colorTexId field).
-		// swapTexture is the WRITE target (via framebuffer). No read/write feedback.
-		builder.addDynamicSampler(() -> colorTexId, GlSampler.NEAREST, "ColorTex");
-
-		// Swap texture — write-only target for the fullscreen pass
-		swapTexture = GlStateManager._genTexture();
-		IrisRenderSystem.texImage2D(swapTexture, GL30C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA8,
-			width, height, 0, GL30C.GL_RGBA, GL30C.GL_UNSIGNED_BYTE, null);
-
-		this.framebuffer = new GlFramebuffer();
-		framebuffer.addColorAttachment(0, swapTexture);
-		this.program = builder.build();
+	public void prepare(GpuTextureView target) {
+		this.pass.prepare(target);
 	}
 
 	/**
-	 * Paints the procedural skybox at sky-depth pixels. Runs at the end of
-	 * {@code beginTranslucents()} so Wynncraft VFX (rifts, dust, fog) blend
-	 * over the painted skybox during the translucent pass instead of being
-	 * wiped out by a late post-process overwrite.
+	 * Paints the procedural skybox at sky-depth pixels. Runs at the end of {@code beginTranslucents()} so
+	 * Wynncraft VFX (rifts, dust, fog) blend over the painted skybox during the translucent pass instead of
+	 * being wiped out by a late post-process overwrite.
 	 */
-	public void renderSkyPaint(int depthTexId, GlTexture colorTex, float gameTime, float opacity, int skyboxId, int dhDepthTexId, int voxyDepthTexId) {
-		renderPass(depthTexId, colorTex, gameTime, opacity, skyboxId, dhDepthTexId, voxyDepthTexId, 0, "Wynncraft Sky Paint");
+	public void renderSkyPaint(GpuTextureView depthTex, GpuTextureView colorTex, float gameTime, float opacity, int skyboxId,
+							   @Nullable GpuTextureView dhDepthTex) {
+		this.renderPass(depthTex, colorTex, gameTime, opacity, skyboxId, dhDepthTex, 0);
 	}
 
 	/**
-	 * Applies atmospheric tint, directional fog, and darkening to terrain and
-	 * opaque entities. Runs at end of frame ({@code finalizeLevelRendering})
-	 * after translucents and composites. Sky-depth pixels pass through untouched
-	 * because they were painted by {@link #renderSkyPaint}.
+	 * Applies atmospheric tint, directional fog and darkening to terrain and opaque entities at the end of the
+	 * frame. Sky-depth pixels pass through untouched because {@link #renderSkyPaint} already painted them.
 	 */
-	public void renderSceneEffects(int depthTexId, GlTexture colorTex, float gameTime, float opacity, int skyboxId, int dhDepthTexId, int voxyDepthTexId) {
-		renderPass(depthTexId, colorTex, gameTime, opacity, skyboxId, dhDepthTexId, voxyDepthTexId, 1, "Wynncraft Scene Effects");
+	public void renderSceneEffects(GpuTextureView depthTex, GpuTextureView colorTex, float gameTime, float opacity, int skyboxId,
+								   @Nullable GpuTextureView dhDepthTex) {
+		this.renderPass(depthTex, colorTex, gameTime, opacity, skyboxId, dhDepthTex, 1);
 	}
 
-	private void renderPass(int depthTexId, GlTexture colorTex, float gameTime, float opacity, int skyboxId, int dhDepthTexId, int voxyDepthTexId, int mode, String passName) {
+	private void renderPass(GpuTextureView depthTex, GpuTextureView colorTex, float gameTime, float opacity, int skyboxId,
+							@Nullable GpuTextureView dhDepthTex, int mode) {
 		if (opacity <= 0.001f || skyboxId <= 0) return;
 
-		this.depthTexId = depthTexId;
-		this.dhDepthTexId = dhDepthTexId;
-		this.hasDH = (dhDepthTexId > 0);
-		this.voxyDepthTexId = voxyDepthTexId;
-		this.hasVoxy = (voxyDepthTexId > 0);
-		this.colorTexId = colorTex.iris$getGlId();
 		this.gameTime = gameTime;
 		this.opacity = opacity;
 		this.skyboxId = skyboxId;
+		this.hasDH = dhDepthTex != null;
 		this.mode = mode;
-
-		GpuBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(6);
-		var type = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).type();
-
-		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-			() -> passName,
-			Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(),
-			Optional.empty())) {
-
-			pass.setPipeline(RenderSystem.getCompiledPipeline(COMPOSITE_PIPELINE));
-			pass.iris$setCustomPass(EMPTY_PASS);
-
-			program.use();
-			framebuffer.bind();
-
-			pass.setIndexBuffer(indices, type);
-			pass.setVertexBuffer(0, FullScreenQuadRenderer.INSTANCE.getQuad().slice());
-
-			pass.drawIndexed(6, 1, 0, 0, 0);
-		}
-		Program.unbind();
-
-		framebuffer.bindAsReadBuffer();
-		IrisRenderSystem.copyTexSubImage2D(colorTex.glId(), GL11C.GL_TEXTURE_2D,
-			0, 0, 0, 0, 0, width, height);
+		GpuTextureView dhDepth = dhDepthTex != null ? dhDepthTex : depthTex;
+		this.pass.render(colorTex, Map.of("DepthTex", depthTex, "ColorTex", colorTex, "DhDepthTex", dhDepth, "VoxyDepthTex", depthTex));
 	}
 
 	public void destroy() {
-		if (program != null) {
-			program.destroy();
-			program = null;
-		}
-		if (framebuffer != null) {
-			framebuffer.destroy();
-			framebuffer = null;
-		}
-		if (swapTexture != 0) {
-			GlStateManager._deleteTexture(swapTexture);
-			swapTexture = 0;
-		}
+		this.pass.destroy();
 	}
 }

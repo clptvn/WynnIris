@@ -1,7 +1,7 @@
 plugins {
     id("java")
     id("idea")
-    id("net.fabricmc.fabric-loom") version("1.17.20")
+    id("net.fabricmc.fabric-loom") version ("1.19.7")
     id("com.github.gmazzo.buildconfig") version "5.3.5"
 }
 
@@ -62,7 +62,7 @@ dependencies {
 
     compileOnly(fabricApi.module("fabric-resource-loader-v1", FABRIC_API_VERSION))
     compileOnly(fabricApi.module("fabric-block-getter-api-v2", FABRIC_API_VERSION))
-    compileOnly(fabricApi.module("fabric-renderer-api-v1", FABRIC_API_VERSION))
+//    compileOnly(fabricApi.module("fabric-renderer-api-v1", FABRIC_API_VERSION))
 
     implementation(SODIUM_DEPENDENCY_NEO)
     compileOnly("org.antlr:antlr4-runtime:4.13.1")
