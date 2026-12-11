@@ -86,6 +86,7 @@
     "MixinRenderType",
     "MixinScreenEffectRenderer",
     "MixinShaderManager_Overrides",
+    "MixinShaderManager_WynncraftNoise",
     "MixinSharedConstants",
     "MixinSkyRenderer",
     "MixinSystemReport",
