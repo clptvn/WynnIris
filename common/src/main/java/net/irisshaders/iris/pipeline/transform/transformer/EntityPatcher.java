@@ -116,13 +116,13 @@ public class EntityPatcher {
 	// WYNNCRAFT SKYBOX RENDERING (GLSL injection mirroring vanilla RP)
 	// ====================================================================================
 	// Skybox signal is TEXTURE-based (not vertex-color): textureColor.g ≈ 251/255 and
-	// textureColor.a ≈ 254/255. Blue channel encodes effect variant ID (1-8).
+	// textureColor.a ≈ 254/255. Blue channel encodes effect variant ID (1-9).
 	// Instead of discarding skybox entities, we replace their fragment color with
 	// procedural skybox effects — exactly how the vanilla Wynncraft resource pack works.
 	// CPU-side detection (ItemStackStateLayerMixin) still runs for fog/sky color state.
 
 	// Signal decode helper — shared by forward apply, deferred apply, and deferred fallback.
-	// Returns skybox ID (1-8) or 0 if no match.
+	// Returns skybox ID (1-9) or 0 if no match.
 	private static final String IRISW_SKYBOX_SIGNAL_HELPER = """
 		int irisW_skyboxSignal(sampler2D tex, vec2 uv) {
 		    vec4 sc = texture(tex, uv);
@@ -130,7 +130,7 @@ public class EntityPatcher {
 		    int sa = int(round(sc.a * 255.0));
 		    if (sg == 251 && sa == 254) {
 		        int sid = int(round(sc.b * 255.0));
-		        if (sid >= 1 && sid <= 8) return sid;
+		        if (sid >= 1 && sid <= 9) return sid;
 		    }
 		    return 0;
 		}""";
@@ -193,7 +193,7 @@ public class EntityPatcher {
 		    int irisW_skyId = 0;
 		    if (irisW_sg == 251 && irisW_sa == 254) {
 		        irisW_skyId = int(round(ALBEDO_VAR.b * 255.0));
-		        if (irisW_skyId < 1 || irisW_skyId > 8) irisW_skyId = 0;
+		        if (irisW_skyId < 1 || irisW_skyId > 9) irisW_skyId = 0;
 		    }
 		    if (irisW_skyId > 0) {
 		        if (irisW_skyId == iris_wynncraftPrimarySkyboxId
@@ -338,7 +338,7 @@ public class EntityPatcher {
 		}""",
 	};
 
-	// Main skybox apply function — dispatches to 7 procedural effects based on ID.
+	// Main skybox apply function — dispatches to the procedural effects based on ID.
 	// Ported from Wynncraft RP skybox.glsl + config/skybox.glsl.
 	// Each effect returns vec4(color.rgb, alpha). Most return alpha=1.0;
 	// Memory Fog (ID 2) uses partial alpha for transparency.
@@ -465,6 +465,21 @@ public class EntityPatcher {
 		            break;
 		        }
 		        case 8: break; // Solid Black (RP skyboxSolidBlack): color stays black
+		        case 9: {
+		            // Void (RP skyboxVoid) — violet haze, twinkling dust and rising stone cubes
+		            float facePixels = 1400.0;
+		            float cycle = time / 12000.0;
+		            float density = 0.4 * smoothstep(0.42, 0.6, irisW_fbm(direction * 3.0) / 3.0);
+		            vec3 position = (direction + time * 0.002) * 2.5;
+		            float noise1 = irisW_fbm(position) / 3.0;
+		            float noise2 = irisW_fbm(position + noise1 + vec3(5.2, 1.3, 7.7)) / 3.0;
+		            color = mix(vec3(13.0, 9.0, 28.0) / 255.0, vec3(19.0, 11.0, 38.0) / 255.0, smoothstep(0.35, 0.65, noise2));
+		            color = mix(color, vec3(12.0, 10.0, 34.0) / 255.0, smoothstep(0.4, 0.6, noise1) * 0.6);
+		            vec3 face = irisW_voidFace(direction, facePixels);
+		            color = irisW_voidStars(color, face.yz, face.x, cycle, facePixels, density);
+		            color = irisW_voidCubes(color, direction, face.yz, face.x, cycle, facePixels);
+		            break;
+		        }
 		        case 7: {
 		            // Red Lightning (RP skyboxRedLightning) — red cloudy + lightning bolts + screen flash
 		            vec3 valuationUpper = vec3(0.106, 0.358, 0.036);
@@ -1316,6 +1331,7 @@ public class EntityPatcher {
 			tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_FUNCTIONS, IRISW_SKYBOX_SIGNAL_HELPER);
 			tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_FUNCTIONS, IRISW_APPLY_SKYBOX_FUNC);
 			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_FUNCTIONS, IRISW_SKYBOX_HELPERS);
+			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_FUNCTIONS, net.irisshaders.iris.pathways.WynncraftSkyboxRenderer.VOID_HELPERS);
 			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_FUNCTIONS, IRISW_HELPERS);
 
 			// Apply skybox, glint, and translucency effects.
