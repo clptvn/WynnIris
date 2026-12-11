@@ -32,7 +32,10 @@ public class VanillaCoreTransformer {
 		}""",
 		"""
 		float irisW_noise2(vec2 p) {
-		    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+		    // Integer lattice hash, exact on every GPU (the sin hash went blocky on NVIDIA Vulkan).
+		    uvec2 x = uvec2(ivec2(p));
+		    uvec2 q = 1103515245u * ((x >> 1u) ^ x.yx);
+		    return float(1103515245u * (q.x ^ (q.y >> 3u))) * (1.0 / 4294967295.0);
 		}""",
 		"""
 		float irisW_noiseT(vec2 uv, float t1, float t2) {
