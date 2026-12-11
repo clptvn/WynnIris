@@ -20,7 +20,7 @@ val PARCHMENT_VERSION by extra { null }
 // merged up to. It's used as the mod version so Fabric/Sodium compatibility checks pass
 // (it must satisfy the Iris range Sodium declares in its own fabric.mod.json).
 // WYNNIRIS_VERSION is our own release counter, used in the jar filename only.
-val WYNNIRIS_VERSION by extra { "1.2.3" }
+val WYNNIRIS_VERSION by extra { "1.3.0" }
 val IRIS_BASE_VERSION by extra { "1.12.4" }
 val MOD_VERSION by extra { IRIS_BASE_VERSION }
 
