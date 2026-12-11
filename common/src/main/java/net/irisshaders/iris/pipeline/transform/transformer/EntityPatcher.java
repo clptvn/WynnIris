@@ -116,13 +116,13 @@ public class EntityPatcher {
 	// WYNNCRAFT SKYBOX RENDERING (GLSL injection mirroring vanilla RP)
 	// ====================================================================================
 	// Skybox signal is TEXTURE-based (not vertex-color): textureColor.g ≈ 251/255 and
-	// textureColor.a ≈ 254/255. Blue channel encodes effect variant ID (1-7).
+	// textureColor.a ≈ 254/255. Blue channel encodes effect variant ID (1-8).
 	// Instead of discarding skybox entities, we replace their fragment color with
 	// procedural skybox effects — exactly how the vanilla Wynncraft resource pack works.
 	// CPU-side detection (ItemStackStateLayerMixin) still runs for fog/sky color state.
 
 	// Signal decode helper — shared by forward apply, deferred apply, and deferred fallback.
-	// Returns skybox ID (1-7) or 0 if no match.
+	// Returns skybox ID (1-8) or 0 if no match.
 	private static final String IRISW_SKYBOX_SIGNAL_HELPER = """
 		int irisW_skyboxSignal(sampler2D tex, vec2 uv) {
 		    vec4 sc = texture(tex, uv);
@@ -130,7 +130,7 @@ public class EntityPatcher {
 		    int sa = int(round(sc.a * 255.0));
 		    if (sg == 251 && sa == 254) {
 		        int sid = int(round(sc.b * 255.0));
-		        if (sid >= 1 && sid <= 7) return sid;
+		        if (sid >= 1 && sid <= 8) return sid;
 		    }
 		    return 0;
 		}""";
@@ -193,7 +193,7 @@ public class EntityPatcher {
 		    int irisW_skyId = 0;
 		    if (irisW_sg == 251 && irisW_sa == 254) {
 		        irisW_skyId = int(round(ALBEDO_VAR.b * 255.0));
-		        if (irisW_skyId < 1 || irisW_skyId > 7) irisW_skyId = 0;
+		        if (irisW_skyId < 1 || irisW_skyId > 8) irisW_skyId = 0;
 		    }
 		    if (irisW_skyId > 0) {
 		        if (irisW_skyId == iris_wynncraftPrimarySkyboxId
@@ -464,6 +464,7 @@ public class EntityPatcher {
 		            color = mix(vec3(1.0, 0.9, 0.8), baseColor, smoothstep(0.1, 0.5, direction.y));
 		            break;
 		        }
+		        case 8: break; // Solid Black (RP skyboxSolidBlack): color stays black
 		        case 7: {
 		            // Red Lightning (RP skyboxRedLightning) — red cloudy + lightning bolts + screen flash
 		            vec3 valuationUpper = vec3(0.106, 0.358, 0.036);

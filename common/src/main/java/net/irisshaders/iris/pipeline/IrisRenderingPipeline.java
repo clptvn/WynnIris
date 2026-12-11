@@ -1458,6 +1458,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		{0.05f, 0.05f, 0.05f},        // 5: War Heights — near-black
 		null,                          // 6: Light — bright, no darkening
 		{0.08f, 0.02f, 0.02f},        // 7: Red Lightning — dark red
+		{0.0f, 0.0f, 0.0f},           // 8: Solid Black
 	};
 
 	@Override
@@ -1584,7 +1585,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				(now - lastSkyboxFrameMs) / 1000.0f));
 			lastSkyboxFrameMs = now;
 
-			if (detectedId > 0 && detectedId <= 7) {
+			if (detectedId > 0 && detectedId <= 8) {
 				if (detectedId != displayedSkyboxId) {
 					// Debounce: require N consecutive frames of a new id before
 					// switching. Filters single-frame noise from passing through
@@ -1638,7 +1639,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			// and scaled by daylight (no darkening at night — scene already dark).
 			// This is separate from the sky overlay which always renders.
 			boolean isDarkSkybox = (displayedSkyboxId == 3 || displayedSkyboxId == 4
-				|| displayedSkyboxId == 5 || displayedSkyboxId == 7);
+				|| displayedSkyboxId == 5 || displayedSkyboxId == 7 || displayedSkyboxId == 8);
 			boolean mcIsRaining = Minecraft.getInstance().level != null
 				&& Minecraft.getInstance().level.getRainLevel(
 					CapturedRenderingState.INSTANCE.getTickDelta()) > 0.2f;

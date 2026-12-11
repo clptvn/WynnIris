@@ -427,6 +427,8 @@ public class WynncraftSkyboxRenderer {
 		            ambientColor = vec3(1.0, 0.95, 0.85); darkening = 1.0; baseTint = 0.10; break;
 		        case 7: // Red Lightning — very dark stormy red
 		            ambientColor = vec3(0.4, 0.12, 0.08); darkening = 0.3; baseTint = 0.45; break;
+		        case 8: // Solid Black — dark neutral, like Stormy
+		            ambientColor = vec3(0.3, 0.3, 0.33); darkening = 0.35; baseTint = 0.40; break;
 		        default:
 		            ambientColor = vec3(1.0); darkening = 1.0; baseTint = 0.0; break;
 		    }
@@ -442,6 +444,7 @@ public class WynncraftSkyboxRenderer {
 		        case 5: return skyboxWarHeights(skyTime, worldDir);
 		        case 6: return skyboxLight(skyTime, worldDir);
 		        case 7: return skyboxRedLightning(skyTime, worldDir);
+		        case 8: return vec4(0.0, 0.0, 0.0, 1.0); // Solid Black
 		        default: return vec4(0.0); // Unknown ID — no effect
 		    }
 		}

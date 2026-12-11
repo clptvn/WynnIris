@@ -82,7 +82,7 @@ public class ItemStackStateLayerMixin {
 				int g = (pixel >> 8) & 0xFF;
 				int b = (pixel >> 0) & 0xFF;
 
-				if (g == 251 && a == 254 && b >= 1 && b <= 7) {
+				if (g == 251 && a == 254 && b >= 1 && b <= 8) {
 					// Skybox signal — first valid wins
 					if (skyboxId == 0) {
 						skyboxId = b;

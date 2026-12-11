@@ -89,7 +89,7 @@ public final class CommonUniforms {
 			// Check if a dark skybox is active
 			int skyId = net.irisshaders.iris.pipeline.IrisRenderingPipeline.displayedSkyboxId;
 			float fadeOpacity = net.irisshaders.iris.pipeline.IrisRenderingPipeline.skyboxFadeOpacity;
-			boolean isDark = (skyId == 3 || skyId == 4 || skyId == 5 || skyId == 7);
+			boolean isDark = (skyId == 3 || skyId == 4 || skyId == 5 || skyId == 7 || skyId == 8);
 			if (!isDark || fadeOpacity < 0.001f) {
 				return 1.0f;
 			}
