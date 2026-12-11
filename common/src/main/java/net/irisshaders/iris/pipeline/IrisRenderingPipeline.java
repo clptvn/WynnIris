@@ -155,6 +155,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		{0.05f, 0.05f, 0.05f},        // 5: War Heights (near-black)
 		null,                          // 6: Light (bright, no darkening)
 		{0.08f, 0.02f, 0.02f},        // 7: Red Lightning (dark red)
+		{0.0f, 0.0f, 0.0f},           // 8: Solid Black
 	};
 	private static final long RECENT_SKYBOX_GRACE_MS = 10_000;
 	// A new skybox id must be detected this many frames in a row before the display switches.
@@ -1422,7 +1423,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		float dt = Math.max(0.001f, Math.min(0.25f, (now - lastSkyboxFrameMs) / 1000.0f));
 		lastSkyboxFrameMs = now;
 
-		if (detectedId > 0 && detectedId <= 7) {
+		if (detectedId > 0 && detectedId <= 8) {
 			if (detectedId != displayedSkyboxId) {
 				// Debounce, so passing through a wrong region's dome while teleporting doesn't switch skyboxes.
 				if (detectedId == candidateSkyboxId) {
@@ -1464,7 +1465,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 		// Fog darkening only for dark skyboxes (3, 4, 5, 7), not while raining, scaled by daylight because the
 		// scene is already dark at night.
-		boolean isDarkSkybox = displayedSkyboxId == 3 || displayedSkyboxId == 4 || displayedSkyboxId == 5 || displayedSkyboxId == 7;
+		boolean isDarkSkybox = displayedSkyboxId == 3 || displayedSkyboxId == 4 || displayedSkyboxId == 5 || displayedSkyboxId == 7 || displayedSkyboxId == 8;
 		var level = Minecraft.getInstance().level;
 		boolean raining = level != null && level.getRainLevel(CapturedRenderingState.INSTANCE.getTickDelta()) > 0.2f;
 

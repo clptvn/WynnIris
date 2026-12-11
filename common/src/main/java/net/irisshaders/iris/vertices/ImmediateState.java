@@ -107,7 +107,7 @@ public class ImmediateState {
 	// Set from ItemStackStateLayerMixin when a skybox texture signal is found.
 	// Read from IrisRenderingPipeline.finalizeLevelRendering().
 
-	// The skybox ID detected this frame (1-7), or 0 if none detected.
+	// The skybox ID detected this frame (1-8), or 0 if none detected.
 	// Reset to 0 at frame start. When multiple skybox entities are detected,
 	// the one with delta_y closest to -601.6 wins (the "correct" beacon height).
 	private static final float SKYBOX_TARGET_DELTA_Y = -601.6f;
@@ -123,7 +123,7 @@ public class ImmediateState {
 	public static volatile int cpuDetectedSkyboxFallbackId = 0;
 
 	public static void noteSkyboxDetection(int id, float deltaY) {
-		if (id >= 1 && id <= 7) {
+		if (id >= 1 && id <= 8) {
 			// Always track as fallback (any skybox entity is better than none)
 			cpuDetectedSkyboxFallbackId = id;
 
