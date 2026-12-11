@@ -202,7 +202,7 @@ public final class WynncraftMountArmorOverlay {
 	}
 
 	public static void submitItemLayerOverlays(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int packedLight, int packedOverlay,
-											   List<BakedQuad> quads, ItemDisplayContext displayContext) {
+											   List<BakedQuad> quads, ItemDisplayContext displayContext, Identifier itemModel) {
 		if (submittingHeadCosmetic || !iris$shouldSubmitOverlays() || quads == null || quads.isEmpty() || iris$isExcludedDisplayContext(displayContext)) {
 			return;
 		}
@@ -223,10 +223,11 @@ public final class WynncraftMountArmorOverlay {
 			return;
 		}
 
-		if (WynncraftDebugLog.shouldLog("mount-armor-overlay-item-submit")) {
-			WynncraftDebugLog.info("mount-armor-overlay-item-submit",
-				"[WynnIris MountArmor] submitting item-layer overlays context={} fakeQuads={}/{} outerBody={} outerBoots={} leggings={}",
-				displayContext, fakeQuads.size(), quads.size(), iris$layerId(textures.outerBody),
+		String logKey = "mount-armor-overlay-item-submit-" + itemModel;
+		if (WynncraftDebugLog.shouldLog(logKey)) {
+			WynncraftDebugLog.info(logKey,
+				"[WynnIris MountArmor] submitting item-layer overlays model={} context={} fakeQuads={}/{} outerBody={} outerBoots={} leggings={}",
+				itemModel, displayContext, fakeQuads.size(), quads.size(), iris$layerId(textures.outerBody),
 				iris$layerId(textures.outerBoots), iris$layerId(textures.leggings));
 		}
 
@@ -290,7 +291,10 @@ public final class WynncraftMountArmorOverlay {
 		for (int i = 0; i < BakedQuad.VERTEX_COUNT; i++) {
 			pose.transformPosition(quad.position(i), transformed);
 			if (transformed.y >= FAKE_PLAYER_Y_THRESHOLD) {
-				return true;
+				// Head armor only comes from the player-head path and the head cosmetic. Item quads in the head band
+				// are whatever Wynncraft hangs on the fake player's head (hats on 26.4); expanding body, boots and
+				// leggings armor onto them drew armor-coloured copies of the hat around the player.
+				return iris$decodeFakePlayerLimbIndex(transformed.y) != FAKE_PLAYER_HEAD;
 			}
 		}
 		return false;

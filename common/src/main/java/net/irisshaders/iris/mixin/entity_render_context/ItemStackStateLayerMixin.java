@@ -156,7 +156,8 @@ public class ItemStackStateLayerMixin {
 			packedLight,
 			packedOverlay,
 			quads.all(),
-			itemContext.getDisplayContext()
+			itemContext.getDisplayContext(),
+			itemContext.getDisplayItemModel()
 		);
 	}
 
