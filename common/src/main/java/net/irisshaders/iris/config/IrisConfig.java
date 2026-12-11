@@ -183,6 +183,7 @@ public class IrisConfig {
 			IrisVideoSettings.wynncraftEntityBrightness = Math.max(0, Math.min(200, Integer.parseInt(properties.getProperty("wynncraftEntityBrightness", "100"))));
 			IrisVideoSettings.wynncraftEntityEmissivity = Math.max(0, Math.min(100, Integer.parseInt(properties.getProperty("wynncraftEntityEmissivity", "100"))));
 			IrisVideoSettings.wynncraftNightVisionDisablesBoost = !"false".equals(properties.getProperty("wynncraftNightVisionDisablesBoost", "true"));
+			IrisVideoSettings.wynncraftFlashbackCoversSkyboxes = !"false".equals(properties.getProperty("wynncraftFlashbackCoversSkyboxes", "true"));
 			IrisVideoSettings.wynncraftTextBrightnessFloor = "true".equals(properties.getProperty("wynncraftTextBrightnessFloor", "false"));
 			IrisVideoSettings.wynncraftTextBrightnessFloorLevel = Math.max(0, Math.min(15, Integer.parseInt(properties.getProperty("wynncraftTextBrightnessFloorLevel", "10"))));
 			IrisVideoSettings.wynncraftMistWoodsFog = !"false".equals(properties.getProperty("wynncraftMistWoodsFog", "true"));
@@ -204,6 +205,7 @@ public class IrisConfig {
 			IrisVideoSettings.wynncraftEntityBrightness = 100;
 			IrisVideoSettings.wynncraftEntityEmissivity = 100;
 			IrisVideoSettings.wynncraftNightVisionDisablesBoost = true;
+			IrisVideoSettings.wynncraftFlashbackCoversSkyboxes = true;
 			IrisVideoSettings.wynncraftTextBrightnessFloor = false;
 			IrisVideoSettings.wynncraftTextBrightnessFloorLevel = 10;
 			IrisVideoSettings.wynncraftMistWoodsFog = true;
@@ -246,6 +248,7 @@ public class IrisConfig {
 		properties.setProperty("wynncraftEntityBrightness", String.valueOf(IrisVideoSettings.wynncraftEntityBrightness));
 		properties.setProperty("wynncraftEntityEmissivity", String.valueOf(IrisVideoSettings.wynncraftEntityEmissivity));
 		properties.setProperty("wynncraftNightVisionDisablesBoost", String.valueOf(IrisVideoSettings.wynncraftNightVisionDisablesBoost));
+		properties.setProperty("wynncraftFlashbackCoversSkyboxes", String.valueOf(IrisVideoSettings.wynncraftFlashbackCoversSkyboxes));
 		properties.setProperty("wynncraftTextBrightnessFloor", String.valueOf(IrisVideoSettings.wynncraftTextBrightnessFloor));
 		properties.setProperty("wynncraftTextBrightnessFloorLevel", String.valueOf(IrisVideoSettings.wynncraftTextBrightnessFloorLevel));
 		properties.setProperty("wynncraftMistWoodsFog", String.valueOf(IrisVideoSettings.wynncraftMistWoodsFog));

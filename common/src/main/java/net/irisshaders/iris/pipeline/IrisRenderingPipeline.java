@@ -1730,6 +1730,22 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				voxyDepthTex);
 		}
 
+		// Flashback "Render Sky" off: replace the pack's sky with Flashback's flat colour so the green
+		// screen works with shaders. After the final pass and our effects so the colour stays exact.
+		float[] flashbackSky = net.irisshaders.iris.compat.FlashbackSkyOverride.getSkyColour();
+		if (flashbackSky != null && wynncraftSkyboxRenderer != null) {
+			com.mojang.blaze3d.pipeline.RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+			// Keeping Wynncraft skies: let the painted skybox show through by its fade opacity.
+			boolean keepWynnSky = !IrisVideoSettings.wynncraftFlashbackCoversSkyboxes && displayedSkyboxId > 0;
+			wynncraftSkyboxRenderer.renderSolidSky(
+				main.getDepthTexture().iris$getGlId(),
+				(GlTexture) main.getColorTexture(),
+				dhCompat != null ? dhCompat.getDepthTex() : 0,
+				voxyLodDepth != null ? voxyLodDepth.currentDepthTexId() : 0,
+				flashbackSky,
+				keepWynnSky ? 1.0f - skyboxFadeOpacity : 1.0f);
+		}
+
 		// Wynncraft transition rendering — independent of skybox state.
 		// CPU-detected transitions from text display entities OR debug keys.
 		if (wynncraftTransitionRenderer != null) {

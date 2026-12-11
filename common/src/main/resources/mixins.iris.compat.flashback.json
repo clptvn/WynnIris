@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.irisshaders.iris.compat.flashback.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "client": [
+    "MixinVisualsWindow"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

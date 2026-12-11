@@ -97,6 +97,7 @@
   "options.iris.wynncraftEntityEmissivity.tooltip": "Controls the brightness of Wynncraft emissive entities (rift structures, decorations marked as emissive). At 100%, entities are fully bright. At 0%, normal shader pack lighting applies.",
   "options.iris.wynncraftDebugLogging": "Debug Logging",
   "options.iris.wynncraftNightVisionDisablesBoost": "Night Vision Disables Boost",
+  "options.iris.wynncraftFlashbackCoversSkyboxes": "Cover Wynncraft Skies",
   "options.iris.wynncraftNightVisionDisablesBoost.tooltip": "When enabled, the entity brightness boost from dark skyboxes is disabled while the Night Vision potion effect is active. Turn off if you want the boost to apply regardless of night vision.",
   "options.iris.wynncraftTextBrightnessFloor": "Text Brightness Floor",
   "options.iris.wynncraftTextBrightnessFloor.tooltip": "Keeps text display entities readable in dark areas by applying a minimum light level without changing their colors.",

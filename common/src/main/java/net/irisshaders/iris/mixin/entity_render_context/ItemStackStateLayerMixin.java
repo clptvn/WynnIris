@@ -1,5 +1,7 @@
 package net.irisshaders.iris.mixin.entity_render_context;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -33,6 +35,21 @@ public class ItemStackStateLayerMixin {
 	@Shadow
 	private java.util.List<net.minecraft.client.renderer.block.model.BakedQuad> quads;
 
+	// Set by iris$detectSkyboxSignal at the head of submit(): this layer is a Wynncraft skybox dome.
+	@Unique
+	private boolean iris$skyboxLayer;
+
+	// Flashback green screen covering Wynncraft skies: don't draw the dome, so its pixels stay sky and get filled.
+	@WrapOperation(method = "submit", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/SubmitNodeCollector;submitItem(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/world/item/ItemDisplayContext;III[ILjava/util/List;Lnet/minecraft/client/renderer/rendertype/RenderType;Lnet/minecraft/client/renderer/item/ItemStackRenderState$FoilType;)V"))
+	private void iris$hideSkyboxDomeForFlashback(SubmitNodeCollector collector, PoseStack poseStack, ItemDisplayContext context,
+		int light, int overlay, int outline, int[] tints, java.util.List<net.minecraft.client.renderer.block.model.BakedQuad> layerQuads,
+		net.minecraft.client.renderer.rendertype.RenderType renderType, ItemStackRenderState.FoilType foil, Operation<Void> original) {
+		if (iris$skyboxLayer && net.irisshaders.iris.compat.FlashbackSkyOverride.coversWynncraftSkies()) {
+			return;
+		}
+		original.call(collector, poseStack, context, light, overlay, outline, tints, layerQuads, renderType, foil);
+	}
+
 	@Inject(method = "<init>", at = @At("TAIL"))
 	private void iris$catchParent(ItemStackRenderState itemStackRenderState, CallbackInfo ci) {
 		this.parentState = itemStackRenderState;
@@ -57,6 +74,7 @@ public class ItemStackStateLayerMixin {
 		argsOnly = true
 	)
 	private int iris$detectSkyboxSignal(int packedLight, PoseStack poseStack) {
+		iris$skyboxLayer = false;
 		if (quads == null || quads.isEmpty()) return packedLight;
 
 		int skyboxId = 0;
@@ -101,6 +119,7 @@ public class ItemStackStateLayerMixin {
 		}
 
 		// Apply skybox detection (independent of emissivity)
+		iris$skyboxLayer = skyboxId > 0;
 		if (skyboxId > 0) {
 			net.irisshaders.iris.vertices.ImmediateState.noteSkyboxDetection(skyboxId, skyboxDeltaY);
 			if (net.irisshaders.iris.gui.option.WynncraftDebugLog.shouldLog("skybox-detect-" + skyboxId)) {

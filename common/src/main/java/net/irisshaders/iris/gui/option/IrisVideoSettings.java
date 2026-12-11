@@ -20,6 +20,7 @@ public class IrisVideoSettings {
 	public static int wynncraftEntityBrightness = 100;
 	public static int wynncraftEntityEmissivity = 100;
 	public static boolean wynncraftNightVisionDisablesBoost = true;
+	public static boolean wynncraftFlashbackCoversSkyboxes = true;
 	public static boolean wynncraftTextBrightnessFloor = false;
 	public static int wynncraftTextBrightnessFloorLevel = 10;
 	public static boolean wynncraftMistWoodsFog = true;

@@ -18,6 +18,7 @@ import net.irisshaders.iris.uniforms.CapturedRenderingState;
 import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
 
@@ -82,6 +83,10 @@ public class WynncraftSkyboxRenderer {
 		uniform bool HasVoxy;
 		// Mode: 0 = sky paint (pre-translucent), 1 = scene effects (end of frame)
 		uniform int Mode;
+		// Flashback green screen fill: flat SolidColor over sky pixels. Updated on every use (Mode is per frame).
+		uniform int SolidFill;
+		uniform vec3 SolidColor;
+		uniform float SolidOpacity;
 
 		in vec2 uv;
 		out vec4 fragColor;
@@ -460,7 +465,7 @@ public class WynncraftSkyboxRenderer {
 
 		void main() {
 		    int skyboxId = SkyboxId;
-		    if (skyboxId <= 0 || Opacity <= 0.001) {
+		    if (SolidFill == 0 && (skyboxId <= 0 || Opacity <= 0.001)) {
 		        fragColor = texture(ColorTex, uv);
 		        return;
 		    }
@@ -478,6 +483,11 @@ public class WynncraftSkyboxRenderer {
 		    }
 		    if (HasVoxy && isSky) {
 		        isSky = (texture(VoxyDepthTex, uv).r > 0.999999);
+		    }
+
+		    if (SolidFill == 1) {
+		        fragColor = isSky ? vec4(mix(existing.rgb, SolidColor, SolidOpacity), 1.0) : existing;
+		        return;
 		    }
 
 		    // Reconstruct view-space position and world direction once — needed by both modes.
@@ -589,7 +599,8 @@ public class WynncraftSkyboxRenderer {
 	private float gameTime;
 	private float opacity;
 	private int skyboxId;
-	private int mode; // 0 = sky paint, 1 = scene effects
+	private int mode; // 0 = sky paint, 1 = scene effects, 2 = solid sky
+	private final Vector3f solidColor = new Vector3f();
 
 	public WynncraftSkyboxRenderer(int width, int height) {
 		rebuild(width, height);
@@ -645,6 +656,11 @@ public class WynncraftSkyboxRenderer {
 		builder.uniform1i(UniformUpdateFrequency.PER_FRAME, "HasVoxy", () -> this.hasVoxy ? 1 : 0);
 		// Mode: 0 = sky paint (pre-translucent), 1 = scene effects (end of frame)
 		builder.uniform1i(UniformUpdateFrequency.PER_FRAME, "Mode", () -> this.mode);
+		// The fill runs after the sky paint in the same frame, so its values can't be PER_FRAME (those only
+		// upload on the program's first use each frame). Dynamic uniforms upload on every use.
+		builder.uniform1i("SolidFill", () -> this.mode == 2 ? 1 : 0, listener -> {});
+		builder.uniform3f("SolidColor", () -> this.solidColor, listener -> {});
+		builder.uniform1f("SolidOpacity", () -> this.opacity, listener -> {});
 
 		// Samplers
 		builder.addDynamicSampler(() -> depthTexId, GlSampler.NEAREST, "DepthTex");
@@ -685,8 +701,17 @@ public class WynncraftSkyboxRenderer {
 		renderPass(depthTexId, colorTex, gameTime, opacity, skyboxId, dhDepthTexId, voxyDepthTexId, 1, "Wynncraft Scene Effects");
 	}
 
+	/**
+	 * Fills every sky pixel (no vanilla, DH or Voxy depth) with one flat colour, for Flashback's
+	 * "Render Sky" off green screen. Runs after the pack's final pass so the colour is exact.
+	 */
+	public void renderSolidSky(int depthTexId, GlTexture colorTex, int dhDepthTexId, int voxyDepthTexId, float[] rgb, float opacity) {
+		solidColor.set(rgb[0], rgb[1], rgb[2]);
+		renderPass(depthTexId, colorTex, 0.0f, opacity, 0, dhDepthTexId, voxyDepthTexId, 2, "Flashback Solid Sky");
+	}
+
 	private void renderPass(int depthTexId, GlTexture colorTex, float gameTime, float opacity, int skyboxId, int dhDepthTexId, int voxyDepthTexId, int mode, String passName) {
-		if (opacity <= 0.001f || skyboxId <= 0) return;
+		if (opacity <= 0.001f || (mode != 2 && skyboxId <= 0)) return;
 
 		this.depthTexId = depthTexId;
 		this.dhDepthTexId = dhDepthTexId;
