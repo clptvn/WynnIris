@@ -54,6 +54,7 @@ public class IrisRenderSystem {
 	private static boolean hasMultibind;
 	private static boolean supportsCompute;
 	private static boolean supportsTesselation;
+	private static boolean supportsDrawParameters;
 	private static int polygonMode = GL43C.GL_FILL;
 	private static int backupPolygonMode = GL43C.GL_FILL;
 	private static int[] samplers;
@@ -62,6 +63,7 @@ public class IrisRenderSystem {
 
 	public static void initRenderer() {
 		if (GraphicsBackend.isOpenGL()) {
+			supportsDrawParameters = GL.getCapabilities().GL_ARB_shader_draw_parameters;
 			if (GL.getCapabilities().GL_KHR_parallel_shader_compile) {
 				KHRParallelShaderCompile.glMaxShaderCompilerThreadsKHR(10);
 			} else if (GL.getCapabilities().GL_ARB_parallel_shader_compile) {
@@ -452,6 +454,11 @@ public class IrisRenderSystem {
 
 	public static boolean supportsCompute() {
 		return GraphicsBackend.isVulkan() || supportsCompute;
+	}
+
+	/** gl_BaseVertexARB is available (GL_ARB_shader_draw_parameters / Vulkan shaderDrawParameters). */
+	public static boolean supportsDrawParameters() {
+		return GraphicsBackend.isVulkan() ? VulkanShaderFeatures.isSupported(VulkanShaderFeatures.DRAW_PARAMETERS) : supportsDrawParameters;
 	}
 
 	public static boolean supportsTesselation() {

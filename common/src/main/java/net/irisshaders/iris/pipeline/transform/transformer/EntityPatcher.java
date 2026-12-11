@@ -1265,7 +1265,15 @@ public class EntityPatcher {
 			// Inject player emote function and data into vertex shader.
 			// Data goes to BEFORE_DECLARATIONS (struct, constants, arrays).
 			// Function goes to BEFORE_FUNCTIONS (needs data declared above it).
-			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_FUNCTIONS, IRISW_APPLY_PLAYER_FUNC);
+			// The limb decode reads the cube face and skin layer from the vertex index within the draw. 26.x draws
+			// every feature batch from one shared vertex buffer at a base-vertex offset, and gl_VertexID (GL) and
+			// gl_VertexIndex (Vulkan) include that offset, so subtract it like Wynncraft's own 26.x shaders do.
+			String vertexIndex = "gl_VertexID";
+			if (net.irisshaders.iris.gl.IrisRenderSystem.supportsDrawParameters()) {
+				tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_ALL, "#extension GL_ARB_shader_draw_parameters : require\n");
+				vertexIndex = "(gl_VertexID - gl_BaseVertexARB)";
+			}
+			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_FUNCTIONS, IRISW_APPLY_PLAYER_FUNC.replace("gl_VertexID", vertexIndex));
 			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS, IRISW_PLAYER_DATA);
 		} else if (parameters.type.glShaderType == ShaderType.FRAGMENT) {
 			boolean hadSampler0BeforeWynnIrisInjection = root.identifierIndex.has("Sampler0");

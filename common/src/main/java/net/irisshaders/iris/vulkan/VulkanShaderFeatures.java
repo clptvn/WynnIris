@@ -29,6 +29,9 @@ public class VulkanShaderFeatures {
 		Set.of(new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "geometryShader")));
 	public static final FeatureSet TESSELLATION = new FeatureSet("Iris tessellation shaders", Set.of(),
 		Set.of(new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "tessellationShader")));
+	// gl_BaseVertexARB / gl_BaseInstanceARB (GL_ARB_shader_draw_parameters).
+	public static final FeatureSet DRAW_PARAMETERS = new FeatureSet("Iris shader draw parameters", Set.of(),
+		Set.of(new VulkanFeature(VulkanFeatureSets.VK11_FEATURES_STRUCT, "shaderDrawParameters")));
 	private static final Set<VulkanFeature> OPTIONAL_FEATURES = Set.of(
 		new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "shaderStorageImageExtendedFormats"),
 		new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, "shaderInt64"),

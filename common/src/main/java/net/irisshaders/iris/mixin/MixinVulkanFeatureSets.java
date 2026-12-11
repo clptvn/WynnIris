@@ -56,6 +56,7 @@ public class MixinVulkanFeatureSets {
 		cir.getReturnValue().add(VulkanPipelineLibraries.FEATURES);
 		cir.getReturnValue().add(VulkanShaderFeatures.GEOMETRY);
 		cir.getReturnValue().add(VulkanShaderFeatures.TESSELLATION);
+		cir.getReturnValue().add(VulkanShaderFeatures.DRAW_PARAMETERS);
 	}
 
 	@Inject(method = "<clinit>", at = @At("RETURN"))
