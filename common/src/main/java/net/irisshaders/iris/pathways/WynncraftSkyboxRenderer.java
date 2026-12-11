@@ -50,6 +50,169 @@ import static net.irisshaders.iris.pipeline.CompositeRenderer.COMPOSITE_PIPELINE
 public class WynncraftSkyboxRenderer {
 	private static final CustomPass EMPTY_PASS = () -> {};
 
+	// Skybox 9 (Void) helpers, ported from Wynncraft RP skybox.glsl. Shared with the dome fallback in EntityPatcher,
+	// which needs one function per string. The caller blends fbm noise for the background, then adds
+	// irisW_voidStars and irisW_voidCubes on top.
+	public static final String[] VOID_HELPERS = {
+		"""
+		float irisW_voidHash(vec2 point) {
+		    vec3 p = fract(vec3(point.xyx) * 0.1031);
+		    p += dot(p, p.yzx + 33.33);
+		    return fract((p.x + p.y) * p.z);
+		}""",
+		"""
+		float irisW_voidLine(float pixels, float width) {
+		    return 1.0 - smoothstep(width * 0.5 - 0.5, width * 0.5 + 0.5, pixels);
+		}""",
+		"""
+		float irisW_voidTwinkle(float cycle, float cycles, float phase) {
+		    return 0.5 + 0.5 * sin(6.28318530718 * fract(cycle * cycles + phase));
+		}""",
+		// Cube face of the direction in x, then its position in pixels with y pointing down the sky
+		"""
+		vec3 irisW_voidFace(vec3 direction, float facePixels) {
+		    vec3 a = abs(direction);
+		    vec2 uv;
+		    float face;
+		    if (a.x >= a.y && a.x >= a.z) {
+		        uv = vec2(-direction.z * sign(direction.x), -direction.y) / a.x;
+		        face = direction.x > 0.0 ? 0.0 : 1.0;
+		    } else if (a.z >= a.y) {
+		        uv = vec2(direction.x * sign(direction.z), -direction.y) / a.z;
+		        face = direction.z > 0.0 ? 2.0 : 3.0;
+		    } else {
+		        uv = vec2(direction.x, direction.z * sign(direction.y)) / a.y;
+		        face = direction.y > 0.0 ? 4.0 : 5.0;
+		    }
+		    return vec3(face, (atan(uv) * (2.0 / 3.14159265359) + 0.5) * facePixels);
+		}""",
+		// Pixels from a point on a face to the direction, on the plane touching the sky there, so sprites stay square
+		"""
+		vec2 irisW_voidTangent(vec3 direction, float face, vec2 center, float facePixels) {
+		    float s = mod(face, 2.0) == 0.0 ? 1.0 : -1.0;
+		    vec3 normal = face < 2.0 ? vec3(s, 0.0, 0.0) : face < 4.0 ? vec3(0.0, 0.0, s) : vec3(0.0, s, 0.0);
+		    vec3 axisU = face < 2.0 ? vec3(0.0, 0.0, -s) : face < 4.0 ? vec3(s, 0.0, 0.0) : vec3(1.0, 0.0, 0.0);
+		    vec3 axisV = face < 4.0 ? vec3(0.0, -1.0, 0.0) : vec3(0.0, 0.0, s);
+		    vec2 uv = tan((center / facePixels - 0.5) * (3.14159265359 / 2.0));
+		    vec3 c = normalize(normal + uv.x * axisU + uv.y * axisV);
+		    vec3 tangentU = normalize(axisU - dot(axisU, c) * c);
+		    vec3 tangentV = cross(c, tangentU);
+		    tangentV *= sign(dot(tangentV, axisV));
+		    return vec2(dot(direction, tangentU), dot(direction, tangentV)) / dot(direction, c) * (2.0 * facePixels / 3.14159265359);
+		}""",
+		"""
+		float irisW_voidSparkle(vec2 p) {
+		    float star = sqrt(abs(p.x)) + sqrt(abs(p.y));
+		    float sharp = 1.0 - smoothstep(7.25, 8.75, star * star);
+		    float glow = 0.35 * (1.0 - smoothstep(0.0, 5.6, length(p)));
+		    return max(sharp, glow);
+		}""",
+		// Density is the chance a dust cell keeps its star, so the dust clusters where it is high
+		"""
+		vec3 irisW_voidStars(vec3 color, vec2 pixel, float face, float cycle, float facePixels, float density) {
+		    vec3 dustColor = vec3(0.859, 0.843, 0.918);
+		    vec3 sparkleColor = vec3(0.953, 0.851, 0.569);
+		    float cells = 64.0;
+		    vec2 twinkleCycles = vec2(191.0, 382.0);
+		    vec2 sparkleCycles = vec2(40.0, 40.0);
+		    float spacing = facePixels / cells;
+		    vec2 cell = floor(pixel / spacing);
+		    vec2 key = cell + vec2(face * 97.0, 0.0);
+		    float kind = irisW_voidHash(key + 41.0);
+		    if (kind < 0.35) return color;
+		    vec2 jitter = vec2(irisW_voidHash(key), irisW_voidHash(key + 17.0));
+		    // Same test as the pack: kind is below 1, so sparkles never show there either
+		    if (kind > 2.0) {
+		        float twinkle = irisW_voidTwinkle(cycle, floor(sparkleCycles.x + sparkleCycles.y * jitter.y), jitter.x);
+		        float sparkle = irisW_voidSparkle(pixel - (cell + 0.5) * spacing) * smoothstep(0.1, 0.5, twinkle);
+		        return mix(color, sparkleColor, sparkle);
+		    }
+		    if (irisW_voidHash(key + 5.0) >= density) return color;
+		    vec2 center = (cell + 0.2 + 0.6 * jitter) * spacing;
+		    float size = mix(0.5, 1.5, jitter.y * jitter.y);
+		    float fromCenter = length(pixel - center);
+		    if (fromCenter >= size + 0.5) return color;
+		    float twinkle = irisW_voidTwinkle(cycle, floor(twinkleCycles.x + twinkleCycles.y * kind), jitter.x);
+		    float dust = 1.0 - smoothstep(size - 0.5, size + 0.5, fromCenter);
+		    return mix(color, dustColor, dust * (0.55 + 0.45 * twinkle));
+		}""",
+		"""
+		float irisW_voidCubeSides(vec2 point, vec2 axis, vec2 first, vec2 second) {
+		    vec2 normal = normalize(vec2(-axis.y, axis.x));
+		    return abs(dot(normal, point)) - abs(dot(normal, first)) - abs(dot(normal, second));
+		}""",
+		// A turned, tipped and rolled cube, shading the face the view ray enters last
+		"""
+		vec3 irisW_voidCube(vec3 color, vec2 offset, float extent, vec2 outline, vec3 angles, vec2 key) {
+		    vec3 darkColor = vec3(0.082, 0.071, 0.102);
+		    vec3 stoneColor = vec3(0.129, 0.114, 0.165);
+		    vec3 lightColor = vec3(0.184, 0.157, 0.227);
+		    vec3 shineColor = vec3(0.247, 0.216, 0.302);
+		    vec3 outlineColor = vec3(0.482, 0.271, 0.467);
+		    float texels = 6.0;
+		    vec2 roll = vec2(cos(angles.z), sin(angles.z));
+		    vec2 point = vec2(dot(offset, roll), dot(offset, vec2(-roll.y, roll.x))) / extent;
+		    vec2 yaw = vec2(cos(angles.x), sin(angles.x));
+		    vec2 tilt = vec2(cos(angles.y), sin(angles.y));
+		    vec3 axisX = vec3(yaw.x, yaw.y * tilt.y, -yaw.y * tilt.x);
+		    vec3 axisY = vec3(0.0, tilt.x, tilt.y);
+		    vec3 axisZ = vec3(yaw.y, -yaw.x * tilt.y, yaw.x * tilt.x);
+		    float side = extent * max(irisW_voidCubeSides(point, axisX.xy, axisY.xy, axisZ.xy),
+		        max(irisW_voidCubeSides(point, axisY.xy, axisX.xy, axisZ.xy), irisW_voidCubeSides(point, axisZ.xy, axisX.xy, axisY.xy)));
+		    vec3 across = vec3(dot(axisX.xy, point), dot(axisY.xy, point), dot(axisZ.xy, point));
+		    vec3 depth = vec3(axisX.z, axisY.z, axisZ.z);
+		    vec3 entry = -(1.0 + sign(depth) * across) / max(abs(depth), 1e-4);
+		    float enter = max(entry.x, max(entry.y, entry.z));
+		    vec3 hit = across + depth * enter;
+		    vec3 face = entry.y == enter ? vec3(hit.xz, 1.0) : entry.z == enter ? vec3(hit.xy, 0.75) : vec3(hit.yz, 0.55);
+		    vec2 texel = clamp(floor((face.xy * 0.5 + 0.5) * texels), 0.0, texels - 1.0);
+		    float grain = 0.65 * irisW_voidHash(key + floor(texel * 0.5) * 3.1 + face.z * 29.0)
+		        + 0.35 * irisW_voidHash(key + texel * 5.3 + face.z * 31.0);
+		    vec3 stone = mix(darkColor, stoneColor, step(0.3, grain));
+		    stone = mix(stone, lightColor, step(0.65, grain));
+		    stone = mix(stone, shineColor, step(0.88, grain));
+		    color = mix(color, stone * face.z, 1.0 - smoothstep(-0.5, 0.5, side));
+		    return mix(color, outlineColor, irisW_voidLine(abs(side - outline.x - outline.y * 0.5), outline.y));
+		}""",
+		// Cubes rise through the face and wrap, fading out before its top or bottom edge so seams never cut them
+		"""
+		vec3 irisW_voidCubes(vec3 color, vec3 direction, vec2 pixel, float face, float cycle, float facePixels) {
+		    float cells = 8.0;
+		    float chance = 0.3;
+		    float riseCycles = 2.0;
+		    vec2 spinCycles = vec2(20.0, 40.0);
+		    vec2 bobCycles = vec2(40.0, 40.0);
+		    float spacing = facePixels / cells;
+		    float rise = fract(cycle * riseCycles) * facePixels;
+		    vec2 p = pixel + vec2(0.0, rise);
+		    vec2 cell = floor(p / spacing);
+		    vec2 key = vec2(cell.x + face * cells, mod(cell.y, cells)) + 300.0;
+		    if (irisW_voidHash(key) > chance) return color;
+		    vec3 shape = vec3(irisW_voidHash(key + 11.0), irisW_voidHash(key + 23.0), irisW_voidHash(key + 37.0));
+		    float extent = mix(5.5, 11.0, shape.x * shape.x);
+		    vec2 outline = vec2(0.3 * extent + 1.5, max(0.3 * extent, 2.5));
+		    float bob = 5.0;
+		    float reach = 1.74 * extent + 1.5 * (outline.x + outline.y + 0.5);
+		    // Face pixels stretch up to 1.7x near the corners, so leave that much room to the cell edge
+		    vec2 center = (cell + 0.5) * spacing + (shape.yz * 2.0 - 1.0) * max(spacing * 0.5 - 1.7 * (reach + bob), 0.0);
+		    vec2 still = p - center;
+		    if (dot(still, still) > 2.9 * (reach + bob + 1.0) * (reach + bob + 1.0)) return color;
+		    still = irisW_voidTangent(direction, face, center - vec2(0.0, rise), facePixels);
+		    float bobPhase = irisW_voidHash(key + 53.0);
+		    float sway = sin(6.28318530718 * fract(cycle * floor(bobCycles.x + bobCycles.y * bobPhase) + bobPhase));
+		    vec2 offset = still - vec2(0.0, bob * sway);
+		    if (dot(offset, offset) > reach * reach) return color;
+		    vec2 motion = vec2(irisW_voidHash(key + 67.0), irisW_voidHash(key + 79.0));
+		    float spin = floor(spinCycles.x + spinCycles.y * fract(motion.x * 2.0)) * sign(motion.x - 0.5);
+		    vec3 angles = vec3(6.28318530718 * fract(cycle * spin + shape.x), mix(0.35, 0.8, motion.y) + 0.2 * sway,
+		        6.28318530718 * fract(motion.y * 5.0) + 0.25 * sway);
+		    float height = center.y - rise;
+		    float edge = min(height, facePixels - height);
+		    float fade = smoothstep(reach + bob, reach + bob + spacing * 0.5, edge);
+		    return mix(color, irisW_voidCube(color, offset, extent, outline, angles, key), fade);
+		}"""
+	};
+
 	// Vertex shader: same as colorSpace.vsh — transforms quad position and passes UV.
 	private static final String VERTEX_SOURCE = """
 		#version 330 core
@@ -413,6 +576,23 @@ public class WynncraftSkyboxRenderer {
 
 		    return vec4(result, 1.0);
 		}
+		""" + String.join("\n", VOID_HELPERS) + """
+
+		// Case 9: Void
+		vec4 skyboxVoid(float time, vec3 dir) {
+		    float facePixels = 1400.0;
+		    float cycle = time / 12000.0;
+		    // Static noise so stars never pop in or out, roughly 15% of the dust survives
+		    float density = 0.4 * smoothstep(0.42, 0.6, wFbm3(dir * 3.0) / 3.0);
+		    vec3 position = (dir + time * 0.002) * 2.5;
+		    float noise1 = wFbm3(position) / 3.0;
+		    float noise2 = wFbm3(position + noise1 + vec3(5.2, 1.3, 7.7)) / 3.0;
+		    vec3 color = mix(vec3(13.0, 9.0, 28.0) / 255.0, vec3(19.0, 11.0, 38.0) / 255.0, smoothstep(0.35, 0.65, noise2));
+		    color = mix(color, vec3(12.0, 10.0, 34.0) / 255.0, smoothstep(0.4, 0.6, noise1) * 0.6);
+		    vec3 face = irisW_voidFace(dir, facePixels);
+		    color = irisW_voidStars(color, face.yz, face.x, cycle, facePixels, density);
+		    return vec4(irisW_voidCubes(color, dir, face.yz, face.x, cycle, facePixels), 1.0);
+		}
 
 		// === Per-variant ambient parameters for scene tinting ===
 
@@ -434,6 +614,8 @@ public class WynncraftSkyboxRenderer {
 		            ambientColor = vec3(0.4, 0.12, 0.08); darkening = 0.3; baseTint = 0.45; break;
 		        case 8: // Solid Black — dark neutral, like Stormy
 		            ambientColor = vec3(0.3, 0.3, 0.33); darkening = 0.35; baseTint = 0.40; break;
+		        case 9: // Void — dark violet
+		            ambientColor = vec3(0.4, 0.33, 0.6); darkening = 0.35; baseTint = 0.40; break;
 		        default:
 		            ambientColor = vec3(1.0); darkening = 1.0; baseTint = 0.0; break;
 		    }
@@ -450,6 +632,7 @@ public class WynncraftSkyboxRenderer {
 		        case 6: return skyboxLight(skyTime, worldDir);
 		        case 7: return skyboxRedLightning(skyTime, worldDir);
 		        case 8: return vec4(0.0, 0.0, 0.0, 1.0); // Solid Black
+		        case 9: return skyboxVoid(skyTime, worldDir);
 		        default: return vec4(0.0); // Unknown ID — no effect
 		    }
 		}
