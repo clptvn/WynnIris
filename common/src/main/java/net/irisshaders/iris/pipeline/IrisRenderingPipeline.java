@@ -198,6 +198,12 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	private int candidateSkyboxId = 0;
 	private int candidateFrameCount = 0;
 	private float biomeFogOpacity = 0.0f;
+	// Mist Woods fog depth: opaque terrain plus translucent entities, without translucent terrain. 26.4 draws
+	// translucent entities after the opaque-depth copy (depthtex1), so fogging by that copy alone treated the
+	// mounted player's limbs, armor overlay and other translucent mobs as the ground behind them.
+	private GpuTexture biomeFogDepth;
+	private GpuTextureView biomeFogDepthView;
+	private boolean biomeFogDepthReady;
 	private final RenderTargets renderTargets;
 	private final PackSamplers packSamplers;
 	private final ShaderMap shaderMap;
@@ -1490,10 +1496,43 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		}
 	}
 
+	/** The Mist Woods fog is showing, so MixinLevelRenderer should snapshot depth after translucent entities. */
+	public boolean wantsTranslucentEntityDepth() {
+		return biomeFogActive || biomeFogOpacity > 0.001f;
+	}
+
+	/** Copies the main depth right after translucent entities, before translucent terrain. */
+	public void copyTranslucentEntityDepth() {
+		GpuTexture depth = Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTexture();
+		if (biomeFogDepth == null || !matches(biomeFogDepth, depth)) {
+			destroyBiomeFogDepth();
+			biomeFogDepth = RenderSystem.getDevice().createTexture("WynnIris biome fog depth",
+				GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, depth.getFormat(), depth.getWidth(0), depth.getHeight(0), 1, 1);
+			biomeFogDepthView = RenderSystem.getDevice().createTextureView(biomeFogDepth);
+		}
+		RenderSystem.getDevice().createCommandEncoder()
+			.copyTextureToTexture(depth, biomeFogDepth, 0, 0, 0, 0, 0, depth.getWidth(0), depth.getHeight(0));
+		biomeFogDepthReady = true;
+	}
+
+	private void destroyBiomeFogDepth() {
+		if (biomeFogDepthView != null) {
+			biomeFogDepthView.close();
+			biomeFogDepthView = null;
+		}
+		if (biomeFogDepth != null) {
+			biomeFogDepth.close();
+			biomeFogDepth = null;
+		}
+		biomeFogDepthReady = false;
+	}
+
 	private void renderWynncraftPostEffects() {
 		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 
 		// Mist Woods close fog, before the skybox scene effects so those land on fogged terrain.
+		boolean entityDepthThisFrame = biomeFogDepthReady;
+		biomeFogDepthReady = false;
 		float targetOpacity = biomeFogActive ? 1.0f : 0.0f;
 		biomeFogOpacity += (targetOpacity - biomeFogOpacity) * 0.05f; // about 1 s at 60 fps
 		if (Math.abs(biomeFogOpacity - targetOpacity) < 0.005f) {
@@ -1518,7 +1557,8 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			float fogDensity = 1.0f - (float) Math.pow(1.0f - fogDensitySlider, 1.5);
 			float warmthReductionStrength = IrisVideoSettings.wynncraftMistWoodsFogSunTintReduction
 				? IrisVideoSettings.wynncraftMistWoodsFogSunTintAmount / 100.0f : 0.0f;
-			wynncraftBiomeFogRenderer.render(main.getDepthTextureView(), renderTargets.getDepthTextureView(1), main.getColorTextureView(),
+			GpuTextureView fogDepth = entityDepthThisFrame ? biomeFogDepthView : renderTargets.getDepthTextureView(1);
+			wynncraftBiomeFogRenderer.render(main.getDepthTextureView(), fogDepth, main.getColorTextureView(),
 				fogStart, fogEnd, biomeFogOpacity, fogDensity, warmthReductionStrength);
 		}
 
@@ -1776,6 +1816,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		wynncraftSkyboxRenderer.destroy();
 		wynncraftTransitionRenderer.destroy();
 		destroyAmbiencePreviousFrameResources();
+		destroyBiomeFogDepth();
 
 		// The skybox and fog overrides are process-wide, so only the active pipeline resets them: destroying a
 		// cached, inactive ambience profile must not blank the skybox the active pipeline is showing.

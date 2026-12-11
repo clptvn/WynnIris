@@ -369,6 +369,9 @@ public abstract class MixinLevelRenderer {
 		return new OuterWrappedRenderType("iris:is_outline", type, IsOutlineRenderStateShard.INSTANCE);
 	}
 
+	@Unique
+	private boolean iris$translucentFeaturesDrawn;
+
 	@WrapOperation(method = MojLambdas.RENDER_MAIN_PASS, require = 1, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;executeClassicTransparency(Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender$ImprovedFogTextures;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;Lcom/mojang/renderpearl/api/commands/RenderPass;Z)V"))
 	private void iris$beginTranslucents(LevelRenderer instance, ChunkSectionsToRender chunkSectionsToRender,
 		ChunkSectionsToRender.ImprovedFogTextures improvedFogTextures, FeatureRenderDispatcher.PreparedFrame preparedFrame,
@@ -388,12 +391,37 @@ public abstract class MixinLevelRenderer {
 		Profiler.get().popPush("iris_pre_translucent");
 		pipeline.beginTranslucents();
 
-		try (var newPass = RenderSystem.getDevice().createCommandEncoder()
-			.createRenderPass(() -> "Terrain", RenderPassLayouts.COLOR_DEPTH,
-				Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(),
-				Optional.empty(), Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTextureView(), OptionalDouble.empty())) {
-			original.call(instance, chunkSectionsToRender, improvedFogTextures, preparedFrame, newPass, b);
+		// executeClassicTransparency draws translucent entities first, then translucent terrain. While the Mist Woods
+		// fog shows, draw the entities here in their own pass and snapshot the depth, so the fog can tell them apart
+		// from glass and water; the method's own executeTranslucent call is then skipped (iris$skipDrawnFeatures).
+		IrisRenderingPipeline irisPipeline = (IrisRenderingPipeline) pipeline;
+		if (irisPipeline.wantsTranslucentEntityDepth()) {
+			try (var entityPass = iris$createWorldPass("Translucent entities")) {
+				preparedFrame.executeTranslucent(entityPass);
+			}
+			irisPipeline.copyTranslucentEntityDepth();
+			iris$translucentFeaturesDrawn = true;
 		}
+
+		try (var newPass = iris$createWorldPass("Terrain")) {
+			original.call(instance, chunkSectionsToRender, improvedFogTextures, preparedFrame, newPass, b);
+		} finally {
+			iris$translucentFeaturesDrawn = false;
+		}
+	}
+
+	@Unique
+	private static RenderPass iris$createWorldPass(String name) {
+		return RenderSystem.getDevice().createCommandEncoder()
+			.createRenderPass(() -> name, RenderPassLayouts.COLOR_DEPTH,
+				Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(),
+				Optional.empty(), Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTextureView(), OptionalDouble.empty());
+	}
+
+	@WrapWithCondition(method = "executeClassicTransparency", require = 1, at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeTranslucent(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
+	private boolean iris$skipDrawnFeatures(FeatureRenderDispatcher.PreparedFrame frame, RenderPass renderPass) {
+		return !iris$translucentFeaturesDrawn;
 	}
 
 }
