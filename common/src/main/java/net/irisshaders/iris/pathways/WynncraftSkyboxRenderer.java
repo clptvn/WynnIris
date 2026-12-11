@@ -72,8 +72,13 @@ public class WynncraftSkyboxRenderer {
 		    return fract(57128.836 * sin(dot(vec2(seed), vec2(12.77251, 72.37871))));
 		}
 
+		// Integer hash of a lattice point (iq), exact on every GPU. The old fract(sin(dot(p, k)) * 43758.5) loses
+		// precision at the large inputs the sky reaches, and NVIDIA Vulkan rounded it differently for the same
+		// corner seen from neighbouring cells, so the noise stopped blending and the sky broke into flat blocks.
 		float wNoise(vec2 p) {
-		    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+		    uvec2 x = uvec2(ivec2(p));
+		    uvec2 q = 1103515245u * ((x >> 1u) ^ x.yx);
+		    return float(1103515245u * (q.x ^ (q.y >> 3u))) * (1.0 / 4294967295.0);
 		}
 
 		float wSmoothNoise(vec2 p) {

@@ -551,7 +551,13 @@ public class EntityPatcher {
 		}""",
 		"float irisW_random(float seed) { return fract(57128.836 * sin(dot(vec2(seed), vec2(12.77251, 72.37871)))); }",
 		"float irisW_random(vec2 seed) { return fract(57128.836 * sin(dot(seed, vec2(12.77251, 72.37871)))); }",
-		"float irisW_noise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }",
+		// Integer lattice hash, same as WynncraftSkyboxRenderer.wNoise (the sin hash went blocky on NVIDIA Vulkan).
+		"""
+		float irisW_noise(vec2 p) {
+		    uvec2 x = uvec2(ivec2(p));
+		    uvec2 q = 1103515245u * ((x >> 1u) ^ x.yx);
+		    return float(1103515245u * (q.x ^ (q.y >> 3u))) * (1.0 / 4294967295.0);
+		}""",
 		"""
 		float irisW_smoothNoise(vec2 p) {
 		    vec2 i = floor(p); vec2 f = fract(p);
