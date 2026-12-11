@@ -34,6 +34,9 @@ public class ItemStackStateLayerMixin {
 	@Shadow
 	private net.minecraft.client.resources.model.geometry.ItemQuads quads;
 
+	@Shadow
+	private it.unimi.dsi.fastutil.ints.IntList tintLayers;
+
 	@Inject(method = "<init>", at = @At("TAIL"))
 	private void iris$catchParent(ItemStackRenderState itemStackRenderState, CallbackInfo ci) {
 		this.parentState = itemStackRenderState;
@@ -104,20 +107,20 @@ public class ItemStackStateLayerMixin {
 		// Apply skybox detection (independent of emissivity)
 		if (skyboxId > 0) {
 			net.irisshaders.iris.vertices.ImmediateState.noteSkyboxDetection(skyboxId, skyboxDeltaY);
-			if (net.irisshaders.iris.gui.option.WynncraftDebugLog.shouldLog("skybox-detect-" + skyboxId)) {
-				float dx = 0, dy = 0, dz = 0;
-				double wx = 0, wy = 0, wz = 0;
-				try {
-					org.joml.Matrix4f mat = poseStack.last().pose();
-					dx = mat.m30(); dy = mat.m31(); dz = mat.m32();
-					var cam = net.minecraft.client.Minecraft.getInstance().gameRenderer.mainCamera();
-					var camPos = cam.position();
-					wx = camPos.x() + dx; wy = camPos.y() + dy; wz = camPos.z() + dz;
-				} catch (Exception ignored) {}
-				net.irisshaders.iris.gui.option.WynncraftDebugLog.info("skybox-detect-" + skyboxId,
-					"[WynnIris Skybox] CPU detected skybox ID={} world=({},{},{}) delta=({},{},{}) sprite={} (argb={},{},{},{})",
-					skyboxId, String.format("%.1f", wx), String.format("%.1f", wy), String.format("%.1f", wz),
-					String.format("%.1f", dx), String.format("%.1f", dy), String.format("%.1f", dz),
+			String logKey = "skybox-detect-" + skyboxId + "@" + Math.round(skyboxDeltaY);
+			if (net.irisshaders.iris.gui.option.WynncraftDebugLog.shouldLog(logKey)) {
+				org.joml.Matrix4f mat = poseStack.last().pose();
+				var camPos = net.minecraft.client.Minecraft.getInstance().gameRenderer.mainCamera().position();
+				StringBuilder tints = new StringBuilder();
+				for (int i = 0; tintLayers != null && i < tintLayers.size(); i++) {
+					tints.append(i == 0 ? "" : ",").append(String.format("%08X", tintLayers.getInt(i)));
+				}
+				net.irisshaders.iris.gui.option.WynncraftDebugLog.info(logKey,
+					"[WynnIris Skybox] CPU detected skybox ID={} world=({},{},{}) delta=({},{},{}) scale={} quads={} (translucent={}) tints=[{}] context={} sprite={} (argb={},{},{},{})",
+					skyboxId, String.format("%.1f", camPos.x() + mat.m30()), String.format("%.1f", camPos.y() + mat.m31()),
+					String.format("%.1f", camPos.z() + mat.m32()), String.format("%.1f", mat.m30()), String.format("%.1f", mat.m31()),
+					String.format("%.1f", mat.m32()), String.format("%.1f", mat.getScale(new org.joml.Vector3f()).x()),
+					quads.all().size(), quads.translucent().size(), tints, ((ItemContextState) parentState).getDisplayContext(),
 					skyboxSpriteName, skyboxPixelA, skyboxPixelR, skyboxPixelG, skyboxPixelB);
 			}
 		}

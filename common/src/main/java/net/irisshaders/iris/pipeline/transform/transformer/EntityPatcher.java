@@ -1351,6 +1351,8 @@ public class EntityPatcher {
 					? IRISW_SKYBOX_APPLY_FORWARD_PREMUL : IRISW_SKYBOX_APPLY_FORWARD)
 					.replace("FRAG_OUTPUT", fo);
 				tree.appendMainFunctionBody(t, skyboxApplyCode);
+				iris$logShaderPatchDebug("skybox-patch-" + parameters.name,
+					"[WynnIris Skybox] patch program={} path=forward output={} premultiplied={}", parameters.name, fo, fragOutput.premultiplied());
 				// Shadeless: remove vertex color shading for textures with alpha = 251/255.
 				tree.appendMainFunctionBody(t, IRISW_SHADELESS_FORWARD.replace("FRAG_OUTPUT", fo));
 				// Glint and translucency skip naturally for skybox entities (signal is in
@@ -1434,6 +1436,9 @@ public class EntityPatcher {
 						Collection<? extends Statement> skyboxStmts = t.parseStatements(root, skyboxDeferred);
 						int skyboxStmtsCount = skyboxStmts.size();
 						mainBody.getStatements().addAll(glintIdx, skyboxStmts);
+						iris$logShaderPatchDebug("skybox-patch-" + parameters.name,
+							"[WynnIris Skybox] patch program={} path=deferred albedo={} anchor={}", parameters.name, glintAlbedoVar,
+							overlayAnchor != null ? "overlay" : "discard");
 
 						// Shadeless: remove vertex color shading for textures with alpha = 251/255.
 						String shadelessDeferred = IRISW_SHADELESS_DEFERRED.replace("ALBEDO_VAR", glintAlbedoVar);
@@ -1468,12 +1473,14 @@ public class EntityPatcher {
 					} else {
 						// No anchors found — fallback: discard skybox entities (prepended near top).
 						// This prevents raw signal quads from leaking through.
-						net.irisshaders.iris.gui.option.WynncraftDebugLog.info("skybox-deferred-fallback",
-							"[WynnIris] Deferred skybox: no anchors found, falling back to discard");
+						iris$logShaderPatchDebug("skybox-patch-" + parameters.name,
+							"[WynnIris Skybox] patch program={} path=discard-only (no deferred anchor)", parameters.name);
 						tree.prependMainFunctionBody(t, IRISW_SKYBOX_FALLBACK_DISCARD);
 					}
 				} else {
 					// No main body accessible — fallback to discard
+					iris$logShaderPatchDebug("skybox-patch-" + parameters.name,
+						"[WynnIris Skybox] patch program={} path=discard-only (no main body)", parameters.name);
 					tree.prependMainFunctionBody(t, IRISW_SKYBOX_FALLBACK_DISCARD);
 				}
 

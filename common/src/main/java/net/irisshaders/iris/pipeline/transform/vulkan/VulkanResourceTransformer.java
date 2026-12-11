@@ -139,6 +139,10 @@ public class VulkanResourceTransformer {
 					if (registered.test(copy.getName().getName())) {
 						if (copy.getInitializer() != null) copy.getInitializer().detachAndDelete();
 					} else if (copy.getInitializer() != null || resolveUnset) {
+						if (copy.getName().getName().startsWith("iris_wynncraft")) {
+							net.irisshaders.iris.gui.option.WynncraftDebugLog.info("uniform-default-" + copy.getName().getName(),
+								"[WynnIris] uniform {} is not registered here and was compiled in as a constant", copy.getName().getName());
+						}
 						if (copy.getInitializer() == null) {
 							copy.setInitializer(new ExpressionInitializer(parser.parseExpression(root,
 								zeroValue(specifier, copy.getArraySpecifier(), root))));

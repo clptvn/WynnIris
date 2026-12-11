@@ -1463,6 +1463,11 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			}
 		}
 
+		net.irisshaders.iris.gui.option.WynncraftDebugLog.info("skybox-state",
+			"[WynnIris Skybox] state preferred={} fallback={} detected={} displayed={} opacity={} recent={} graceMs={} -> shader primary={} recent={}",
+			preferredId, fallbackId, detectedId, displayedSkyboxId, String.format("%.3f", skyboxFadeOpacity), recentSkyboxId,
+			Math.max(0, recentSkyboxExpiryMs - now), displayedSkyboxId, now < recentSkyboxExpiryMs ? recentSkyboxId : 0);
+
 		// Fog darkening only for dark skyboxes (3, 4, 5, 7), not while raining, scaled by daylight because the
 		// scene is already dark at night.
 		boolean isDarkSkybox = displayedSkyboxId == 3 || displayedSkyboxId == 4 || displayedSkyboxId == 5 || displayedSkyboxId == 7 || displayedSkyboxId == 8;
