@@ -61,14 +61,14 @@ public final class WynncraftMountArmorOverlay {
 	private static final Map<Integer, Integer> RENDERED_ARMOR_SIGNAL_CACHE = new HashMap<>();
 	private static final int MAX_RENDERED_ARMOR_SIGNAL_CACHE = 128;
 	private static int seenTextureReloadCount = -1;
-	// Two alternating ids per layer: RenderTypes.entityTranslucent(id) is memoized forever, so a fresh id per
-	// rebuild would leak one RenderType per texture rebuild. Alternating keeps the previous rebuild's id distinct
-	// (its texture is released after the new one is registered) while bounding the memo to two entries per layer.
-	private static final java.util.Map<String, Integer> layerIdParity = new java.util.HashMap<>();
+	// A unique id per rebuild. CACHE keeps up to 16 armor states alive at once, so reusing ids (the old two-id
+	// alternation) let a newer state overwrite an older state's texture, which then showed for a few seconds.
+	// ponytail: RenderTypes.entityTranslucent(id) memoizes one small RenderType per id; rebuilds only happen when
+	// the armor or its signal changes, so the growth stays tiny. Pool ids per CACHE slot if that ever matters.
+	private static long textureSequence;
 
 	private static Identifier iris$nextLayerId(String key) {
-		int parity = layerIdParity.merge(key, 1, Integer::sum) & 1;
-		return Identifier.fromNamespaceAndPath("iris", "dynamic/wynn_mount_armor/" + key + "_" + parity);
+		return Identifier.fromNamespaceAndPath("iris", "dynamic/wynn_mount_armor/" + key + "_" + textureSequence++);
 	}
 	private static ArmorSnapshot lastKnownArmor;
 	private static boolean submittingHeadCosmetic;
@@ -342,11 +342,11 @@ public final class WynncraftMountArmorOverlay {
 	private static void iris$submitExpandedSkull(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int packedLight,
 												 SkullModelBase modelBase, RenderType renderType, int color, float scale) {
 		poseStack.pushPose();
-		poseStack.translate(0.5F, 0.0F, 0.5F);
-		poseStack.scale(-scale, -scale, scale);
+		// 26.x: the player head item's own transformation (translate 0.5/0/0.5, 180 degrees about X) is already in the
+		// pose, and submitSkull no longer adds one, so only scale about the skull origin like vanilla's default state.
+		poseStack.scale(scale, scale, scale);
 
 		SkullModelBase.State state = new SkullModelBase.State();
-		state.yRot = 180.0F;
 		state.animationPos = 0.0F;
 		// 26.3: the 7-arg overload takes outlineColor last and hard-codes the tint to -1, which would drop the
 		// armor-overlay signal carried in `color` and glow-outline the skull; use the full overload instead.
@@ -383,7 +383,10 @@ public final class WynncraftMountArmorOverlay {
 		}
 
 		poseStack.pushPose();
-		poseStack.translate(0.5F, HEAD_COSMETIC_UP_OFFSET, 0.5F);
+		// The pose already carries the player head item's translate(0.5, 0, 0.5) and 180-degree X flip (26.x moved
+		// them out of submitSkull). Undo the flip; what remains matches 1.21.11's translate(0.5, up, 0.5) + Y 180.
+		poseStack.rotateDegrees(Axis.XP, 180.0F);
+		poseStack.translate(0.0F, HEAD_COSMETIC_UP_OFFSET, 0.0F);
 		poseStack.rotateDegrees(Axis.YP, 180.0F);
 		poseStack.scale(0.625F, 0.625F, 0.625F);
 		boolean previousSubmittingHeadCosmetic = submittingHeadCosmetic;
