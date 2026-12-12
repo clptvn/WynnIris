@@ -69,6 +69,8 @@ public class DHTerrainTransformer {
 		root.rename("gl_ModelViewMatrix", "iris_ModelViewMatrix");
 		root.rename("gl_ModelViewMatrixInverse", "iris_ModelViewMatrixInverse");
 		root.rename("gl_ProjectionMatrixInverse", "iris_ProjectionMatrixInverse");
+		// Packs fade DH in just inside far, so DH programs get the distance where vanilla chunks really end.
+		root.rename("far", "iris_wynncraftDhFar");
 
 		if (parameters.type.glShaderType == ShaderType.VERTEX) {
 			// TODO: Vaporwave-Shaderpack expects that vertex positions will be aligned to
