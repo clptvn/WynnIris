@@ -1,5 +1,7 @@
 package net.irisshaders.iris.pathways;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.irisshaders.iris.compat.dh.DHCompat;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
@@ -204,6 +206,9 @@ public class WynncraftSkyboxRenderer {
 		uniform sampler2D ColorTex;
 		uniform sampler2D DhDepthTex;
 		uniform sampler2D VoxyDepthTex;
+		// Sky restore: the scene as the sky paint left it, and as it was once translucents had drawn.
+		uniform sampler2D PaintTex;
+		uniform sampler2D AfterTex;
 		// 26.2+: Minecraft depth buffers are reverse-Z (near = 1, far/sky = 0). Iris only undoes that
 		// inside shader-pack GLSL (DepthTransformer), so this hand-built pass flips every raw depth read
 		// back to conventional depth (near = 0, sky = 1). gbufferProjectionInverse is the undoRevZ'd projection that
@@ -622,6 +627,13 @@ public class WynncraftSkyboxRenderer {
 		//     directional fog, and darkening to non-sky pixels. Sky pixels passthrough
 		//     since they've already been painted pre-translucent.
 
+		// A sky pixel nothing drew over between the sky paint and the pack's composite passes.
+		float irisW_untouchedSky(vec2 p) {
+		    bool sky = irisW_depth(DepthTex, p) > 0.999999 && (!HasDH || irisW_depth(DhDepthTex, p) > 0.999999);
+		    ivec2 t = ivec2(p * vec2(textureSize(PaintTex, 0)));
+		    return float(sky && texelFetch(PaintTex, t, 0) == texelFetch(AfterTex, t, 0));
+		}
+
 		void main() {
 		    int skyboxId = SkyboxId;
 		    if (skyboxId <= 0 || Opacity <= 0.001) {
@@ -651,6 +663,40 @@ public class WynncraftSkyboxRenderer {
 		    vec3 viewDir = (abs(viewPos.w) > 1e-6) ? viewPos.xyz / viewPos.w : vec3(0.0, 0.0, -1.0);
 		    vec3 worldDir = normalize((gbufferModelViewInverse * vec4(viewDir, 0.0)).xyz);
 		    float skyTime = GameTime * 12000.0;
+
+		    if (Mode == 2) {
+		        // ======== SKY RESTORE (after the pack's final pass) ========
+		        // Packs light, fog and tonemap the painted sky in their composite passes (Complementary's light
+		        // shafts haze it most at the horizon). Sky nothing drew over gets the exact skybox back, like
+		        // vanilla; VFX, clouds and rain over the sky keep the pack's look.
+		        fragColor = existing;
+		        bool centre = irisW_untouchedSky(uv) > 0.5;
+		        float neighbours = 0.0;
+		        vec3 neighbourSum = vec3(0.0);
+		        if (!centre) {
+		            vec2 ts = 1.0 / vec2(textureSize(DepthTex, 0));
+		            for (int y = -1; y <= 1; y++) {
+		                for (int x = -1; x <= 1; x++) {
+		                    vec2 p = uv + vec2(x, y) * ts;
+		                    float u = irisW_untouchedSky(p);
+		                    neighbours += u;
+		                    neighbourSum += u * texture(ColorTex, p).rgb;
+		                }
+		            }
+		            if (neighbours < 0.5) return;
+		        }
+		        vec4 skyColor = computeSkybox(skyboxId, skyTime, worldDir);
+		        float strength = skyColor.a * Opacity;
+		        if (centre) {
+		            fragColor = vec4(mix(existing.rgb, skyColor.rgb, strength), existing.a);
+		            return;
+		        }
+		        // Edges the pack anti-aliased against the sky carry part of its haze too (a bright rim otherwise):
+		        // take off the haze the untouched neighbours show, scaled by their share of the 3x3.
+		        vec3 haze = max(neighbourSum / neighbours - skyColor.rgb, 0.0);
+		        fragColor = vec4(max(existing.rgb - haze * (neighbours / 9.0) * strength, 0.0), existing.a);
+		        return;
+		    }
 
 		    if (Mode == 0) {
 		        // ======== SKY PAINT ========
@@ -744,8 +790,13 @@ public class WynncraftSkyboxRenderer {
 	private float opacity;
 	private int skyboxId;
 	private boolean hasDH;
-	// 0 = sky paint, 1 = scene effects
+	// 0 = sky paint, 1 = scene effects, 2 = sky restore
 	private int mode;
+	// The scene color once translucents drew, compared with the sky paint to find sky nothing drew over.
+	private GpuTexture afterTranslucents;
+	private GpuTextureView afterTranslucentsView;
+	private boolean painted;
+	private boolean captured;
 
 	public WynncraftSkyboxRenderer(PackSamplers samplers, FrameUniforms frameUniforms) {
 		this.paintPass = this.createPass(samplers, frameUniforms, "wynncraftSkyPaint");
@@ -754,7 +805,7 @@ public class WynncraftSkyboxRenderer {
 
 	private WynncraftPostPass createPass(PackSamplers samplers, FrameUniforms frameUniforms, String name) {
 		return new WynncraftPostPass(samplers, frameUniforms, name, FRAGMENT_SOURCE,
-			List.of("DepthTex", "ColorTex", "DhDepthTex", "VoxyDepthTex"), uniforms -> uniforms
+			List.of("DepthTex", "ColorTex", "DhDepthTex", "VoxyDepthTex", "PaintTex", "AfterTex"), uniforms -> uniforms
 				.uniform1f(UniformUpdateFrequency.CUSTOM, "GameTime", () -> this.gameTime)
 				.uniform1f(UniformUpdateFrequency.CUSTOM, "Opacity", () -> this.opacity)
 				.uniform1f(UniformUpdateFrequency.CUSTOM, "SceneDarkening", () -> IrisVideoSettings.wynncraftSceneDarkening / 100.0f)
@@ -784,6 +835,44 @@ public class WynncraftSkyboxRenderer {
 	public void renderSkyPaint(GpuTextureView depthTex, GpuTextureView sceneColor, float gameTime, float opacity, int skyboxId,
 							   @Nullable GpuTextureView dhDepthTex) {
 		this.renderPass(this.paintPass, depthTex, sceneColor, gameTime, opacity, skyboxId, dhDepthTex, 0);
+		this.painted = true;
+	}
+
+	/** Copies the scene color after translucents, before the pack's composite passes, when the sky was painted. */
+	public void captureAfterTranslucents(GpuTextureView sceneColor) {
+		this.captured = this.painted;
+		this.painted = false;
+		if (!this.captured) return;
+
+		GpuTexture scene = sceneColor.texture();
+		int width = sceneColor.getWidth(0);
+		int height = sceneColor.getHeight(0);
+		if (this.afterTranslucents == null || this.afterTranslucents.getWidth(0) != width || this.afterTranslucents.getHeight(0) != height
+			|| this.afterTranslucents.getFormat() != scene.getFormat()) {
+			this.closeAfterTranslucents();
+			var device = RenderSystem.getDevice();
+			this.afterTranslucents = device.createTexture("wynncraftSkyAfterTranslucents",
+				GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, scene.getFormat(), width, height, 1, 1);
+			this.afterTranslucentsView = device.createTextureView(this.afterTranslucents);
+		}
+		RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(scene, this.afterTranslucents, 0, 0, 0, 0, 0, width, height);
+	}
+
+	/** After the pack's final pass, puts the exact skybox back on sky nothing drew over (see Mode 2). */
+	public void renderSkyRestore(GpuTextureView depthTex, GpuTextureView colorTex, float gameTime, float opacity, int skyboxId,
+								 @Nullable GpuTextureView dhDepthTex) {
+		if (!this.captured) return;
+		this.captured = false;
+		this.renderPass(this.effectsPass, depthTex, colorTex, gameTime, opacity, skyboxId, dhDepthTex, 2);
+	}
+
+	private void closeAfterTranslucents() {
+		if (this.afterTranslucents != null) {
+			this.afterTranslucentsView.close();
+			this.afterTranslucents.close();
+			this.afterTranslucents = null;
+			this.afterTranslucentsView = null;
+		}
 	}
 
 	/**
@@ -805,11 +894,15 @@ public class WynncraftSkyboxRenderer {
 		this.hasDH = dhDepthTex != null;
 		this.mode = mode;
 		GpuTextureView dhDepth = dhDepthTex != null ? dhDepthTex : depthTex;
-		pass.render(colorTex, Map.of("DepthTex", depthTex, "ColorTex", colorTex, "DhDepthTex", dhDepth, "VoxyDepthTex", depthTex));
+		// The restore inputs are unused outside mode 2, so other modes bind their own color there.
+		boolean restore = mode == 2;
+		pass.render(colorTex, Map.of("DepthTex", depthTex, "ColorTex", colorTex, "DhDepthTex", dhDepth, "VoxyDepthTex", depthTex,
+			"PaintTex", restore ? this.paintPass.output() : colorTex, "AfterTex", restore ? this.afterTranslucentsView : colorTex));
 	}
 
 	public void destroy() {
 		this.paintPass.destroy();
 		this.effectsPass.destroy();
+		this.closeAfterTranslucents();
 	}
 }

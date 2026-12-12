@@ -1401,6 +1401,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		isRenderingWorld = false;
 		removePhaseIfNeeded();
 
+		this.wynncraftSkyboxRenderer.captureAfterTranslucents(getWynncraftSceneColor());
 		this.compositeRenderer.renderAll();
 		this.finalPassRenderer.renderFinalPass();
 
@@ -1541,6 +1542,12 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 	private void renderWynncraftPostEffects() {
 		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+
+		// Exact skybox back on sky the pack hazed after the paint, before Mist Woods fog fogs the sky on purpose.
+		if (displayedSkyboxId > 0 && skyboxFadeOpacity > 0.001f) {
+			wynncraftSkyboxRenderer.renderSkyRestore(main.getDepthTextureView(), main.getColorTextureView(), computeWynncraftGameTime(),
+				skyboxFadeOpacity, displayedSkyboxId, dhCompat.getLodDepthTextureOrNull());
+		}
 
 		// Mist Woods close fog, before the skybox scene effects so those land on fogged terrain.
 		boolean entityDepthThisFrame = biomeFogDepthReady;

@@ -96,6 +96,11 @@ public final class WynncraftPostPass {
 		}
 	}
 
+	/** This pass's last output, which stays valid until it renders again. */
+	public GpuTextureView output() {
+		return this.swapView;
+	}
+
 	private void ensureSwap(GpuTextureView target) {
 		int width = target.getWidth(0);
 		int height = target.getHeight(0);
@@ -107,7 +112,7 @@ public final class WynncraftPostPass {
 
 		this.closeSwap();
 		var device = RenderSystem.getDevice();
-		this.swap = device.createTexture(this.name, GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_COPY_SRC,
+		this.swap = device.createTexture(this.name, GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING,
 			target.texture().getFormat(), width, height, 1, 1);
 		this.swapView = device.createTextureView(this.swap);
 	}
