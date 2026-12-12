@@ -28,6 +28,7 @@ public class CameraUniforms {
 		CameraPositionTracker tracker = new CameraPositionTracker(notifier);
 
 		uniforms.uniform1f(ONCE, "near", () -> 0.05).uniform1f(PER_FRAME, "far", CameraUniforms::getRenderDistanceInBlocks)
+			.uniform1f(PER_FRAME, "iris_wynncraftDhFar", CameraUniforms::getDhFar)
 			.uniform3d(PER_FRAME, "cameraPosition", tracker::getCurrentCameraPosition)
 			.uniform1f(PER_FRAME, "eyeAltitude", tracker::getCurrentCameraPositionY)
 			.uniform3d(PER_FRAME, "previousCameraPosition", tracker::getPreviousCameraPosition)
@@ -41,6 +42,36 @@ public class CameraUniforms {
 	private static int getRenderDistanceInBlocks() {
 		// TODO: Should we ask the game renderer for this?
 		return client.options.getEffectiveRenderDistance() * 16;
+	}
+
+	/**
+	 * far for DH programs: the distance to the nearest chunk the client doesn't have. Servers can send fewer
+	 * chunks than the render distance they report, and packs fade DH in just inside far, which left a ring
+	 * with neither vanilla nor DH terrain. Sodium only builds a chunk once all 8 neighbours are loaded, so a
+	 * missing chunk hides the 3x3 around it.
+	 */
+	// ponytail: scans every chunk in render distance per frame, cache per camera chunk if it shows in profiles
+	private static float getDhFar() {
+		float far = getRenderDistanceInBlocks();
+		var level = client.level;
+		if (level == null) return far;
+		var cam = client.gameRenderer.mainCamera().position();
+		int cx = net.minecraft.util.Mth.floor(cam.x) >> 4, cz = net.minecraft.util.Mth.floor(cam.z) >> 4;
+		int r = (int) Math.ceil(far / 16) + 2;
+		double best = far;
+		for (int x = cx - r; x <= cx + r; x++) {
+			for (int z = cz - r; z <= cz + r; z++) {
+				if (level.getChunkSource().hasChunk(x, z)) continue;
+				double dx = Math.max(0, Math.max((x - 1) * 16 - cam.x, cam.x - (x + 2) * 16));
+				double dz = Math.max(0, Math.max((z - 1) * 16 - cam.z, cam.z - (z + 2) * 16));
+				best = Math.min(best, Math.sqrt(dx * dx + dz * dz));
+			}
+		}
+		if (best < far) {
+			net.irisshaders.iris.gui.option.WynncraftDebugLog.info("dh-far",
+				"[WynnIris] Vanilla chunks end at {} blocks, render distance says {}", (int) best, (int) far);
+		}
+		return (float) best;
 	}
 
 	public static Vector3d getUnshiftedCameraPosition() {
