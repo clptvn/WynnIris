@@ -552,7 +552,9 @@ public class EntityPatcher {
 		            break;
 		        }
 		    }
-		    return vec4(color, alpha);
+		    // The RP's effects go below 0 and above 1 (Memory Mist mixes from -0.15) and vanilla's 8-bit target clamps
+		    // them. Packs that pack colour into integer gbuffers (Photon) wrap them instead: purple and black patches.
+		    return vec4(clamp(color, 0.0, 1.0), alpha);
 		}""";
 
 	// GLSL helpers for Wynncraft glint effects — one function per element, since
