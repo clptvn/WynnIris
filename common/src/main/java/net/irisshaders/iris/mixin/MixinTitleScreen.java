@@ -23,6 +23,7 @@ public class MixinTitleScreen extends Screen {
 	public void iris$firstInit(CallbackInfo ci) {
 		if (!iris$hasFirstInit) {
 			Iris.onLoadingComplete();
+			net.irisshaders.iris.gui.WynnIrisBetaNotice.showOnce(this);
 		}
 
 		iris$hasFirstInit = true;
