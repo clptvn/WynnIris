@@ -278,6 +278,8 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	// Skybox fog/sky state: tracks active skybox for fog color override + post-process primary.
 	// Public for iris_wynncraftPrimarySkyboxId uniform access from CommonUniforms.
 	public static int displayedSkyboxId = 0;
+	// displayedSkyboxId came from the fallback (no dome in the preferred band), so that fallback keeps it shown.
+	private static boolean skyboxFromFallback = false;
 
 	// Grace period: a skybox id that just faded out or was switched away. Domes
 	// with this id stay GPU-discarded and can't re-trigger detection (preferred OR
@@ -1566,17 +1568,20 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			int fallbackId = ImmediateState.consumeSkyboxFallback();
 			long now = System.currentTimeMillis();
 
-			// Detection: preferred wins; fallback only for initial detection
-			// when no primary exists. Grace blocks both preferred and fallback
-			// for the recently-faded id (the dome is still loaded but the
-			// skybox effect is no longer wanted).
+			// Preferred wins. A fallback (a skybox object outside the preferred band, like a cutscene's close
+			// memory-mist dome) can only start a skybox when none shows, and then keeps it while it is still seen:
+			// dropping it the next frame faded it out, held it for the grace period and restarted it every ~11 s.
+			// Grace blocks the recently faded id (the dome is still loaded but the effect is no longer wanted).
+			boolean keepFallback = skyboxFromFallback && fallbackId > 0 && fallbackId == displayedSkyboxId;
+			boolean viaFallback = false;
 			int detectedId;
 			if (preferredId > 0
 				&& !(preferredId == recentSkyboxId && now < recentSkyboxExpiryMs)) {
 				detectedId = preferredId;
-			} else if (fallbackId > 0 && displayedSkyboxId == 0
-				&& !(fallbackId == recentSkyboxId && now < recentSkyboxExpiryMs)) {
+			} else if (keepFallback || (fallbackId > 0 && displayedSkyboxId == 0
+				&& !(fallbackId == recentSkyboxId && now < recentSkyboxExpiryMs))) {
 				detectedId = fallbackId;
+				viaFallback = true;
 			} else {
 				detectedId = 0;
 			}
@@ -1603,10 +1608,12 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 							recentSkyboxExpiryMs = now + RECENT_SKYBOX_GRACE_MS;
 						}
 						displayedSkyboxId = detectedId;
+						skyboxFromFallback = viaFallback;
 						candidateSkyboxId = 0;
 						candidateFrameCount = 0;
 					}
 				} else {
+					skyboxFromFallback = viaFallback;
 					candidateSkyboxId = 0;
 					candidateFrameCount = 0;
 				}
@@ -1633,6 +1640,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				if (skyboxFadeOpacity < 0.005f) {
 					skyboxFadeOpacity = 0.0f;
 					displayedSkyboxId = 0;
+					skyboxFromFallback = false;
 				}
 			}
 
@@ -2024,6 +2032,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		skyboxFogColor = null;
 		skyboxFogBlendFactor = 0.0f;
 		displayedSkyboxId = 0;
+		skyboxFromFallback = false;
 		skyboxFadeOpacity = 0.0f;
 		recentSkyboxId = 0;
 		recentSkyboxExpiryMs = 0;
