@@ -287,7 +287,8 @@ public class AmbienceRegionEditorScreen extends Screen {
 		if (mapAreaContains(mouseX, mouseY)) {
 			MapViewport oldViewport = viewport();
 			AmbienceRegion.Point anchoredPoint = oldViewport.toWorld(mouseX, mouseY);
-			zoom = clamp(zoom * (scrollY > 0 ? 1.15 : 1.0 / 1.15), 1.0, 12.0);
+			// 1.0 fits the main map; zooming out to 0.1 reaches The Void and the instance areas around it.
+			zoom = clamp(zoom * (scrollY > 0 ? 1.15 : 1.0 / 1.15), 0.1, 12.0);
 			MapViewport newViewport = viewport();
 			panX += mouseX - newViewport.screenX(anchoredPoint.x);
 			panY += mouseY - newViewport.screenY(anchoredPoint.z);

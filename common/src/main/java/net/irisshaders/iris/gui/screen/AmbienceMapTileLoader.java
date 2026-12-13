@@ -103,21 +103,35 @@ final class AmbienceMapTileLoader implements AutoCloseable {
 			Path cacheDirectory = mapCacheDirectory();
 			Files.createDirectories(cacheDirectory);
 			MapPart[] parts = readMapParts(cacheDirectory.resolve("maps.json"));
+			// Every piece Wynntils maps: the main map plus The Void, quest and instance areas outside it.
 			List<MapPart> mainParts = new ArrayList<>();
+			List<MapPart> otherParts = new ArrayList<>();
 			for (MapPart part : parts) {
-				if (part != null && part.name != null && part.name.startsWith("Main ")) {
-					mainParts.add(part);
+				if (part != null && part.name != null) {
+					(part.name.startsWith("Main ") ? mainParts : otherParts).add(part);
 				}
 			}
-			mainParts.sort(Comparator.comparingInt((MapPart part) -> part.z1).thenComparingInt(part -> part.x1));
+			Comparator<MapPart> byPosition = Comparator.comparingInt((MapPart part) -> part.z1).thenComparingInt(part -> part.x1);
+			mainParts.sort(byPosition);
+			otherParts.sort(byPosition);
+			// Other pieces draw first so the main map stays on top where one overlaps it (Realm of Light, Kingdom
+			// of Sand); the main map still loads first so it shows up as fast as before.
 			tiles.clear();
-			for (MapPart part : mainParts) {
+			List<Tile> loadOrder = new ArrayList<>();
+			for (MapPart part : otherParts) {
 				tiles.add(new Tile(part));
 			}
+			for (MapPart part : mainParts) {
+				Tile tile = new Tile(part);
+				tiles.add(tile);
+				loadOrder.add(tile);
+			}
+			loadOrder.addAll(tiles.subList(0, otherParts.size()));
+			// The editor still opens fitted to the main map.
 			bounds = Bounds.of(mainParts);
 			status = Component.translatable("options.iris.wynncraftAmbienceRegionMapLoadingTiles", 0, tiles.size());
 
-			for (Tile tile : tiles) {
+			for (Tile tile : loadOrder) {
 				if (closed) {
 					break;
 				}
