@@ -18,7 +18,13 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.gui.render.state.GuiElementRenderState;
 import net.minecraft.client.renderer.RenderPipelines;
+import org.joml.Matrix3x2f;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
@@ -55,6 +61,17 @@ public class AmbienceRegionEditorScreen extends Screen {
 	// so light/bluish lines stay readable over snow and other light terrain.
 	private static final double LINE_CASING_MIN_CONTRAST = 3.0;
 	private static final int LINE_CASING_COLOR = 0xFF000000;
+	private static final double[] SRGB_TO_LINEAR = new double[256];
+
+	static {
+		for (int i = 0; i < 256; i++) {
+			double channel = i / 255.0;
+			SRGB_TO_LINEAR[i] = channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+		}
+	}
+
+	// Outline segments waiting to be submitted as one GUI element (see flushLines).
+	private final List<LineQuad> pendingLines = new ArrayList<>();
 	private static final Component EDIT_TITLE = Component.translatable("pack.iris.ambience.region.editor.title").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
 
 	private final Screen parent;
@@ -458,12 +475,18 @@ public class AmbienceRegionEditorScreen extends Screen {
 			int color = selected ? 0xFFFFF263 : 0x8899C7FF;
 			drawRegion(guiGraphics, viewport, region, color, selected ? 2 : 1);
 		}
+		flushLines(guiGraphics, viewport);
 		if (tool == Tool.PRIORITY) {
 			renderPriorityLabels(guiGraphics, viewport);
 		}
 	}
 
 	private void renderPriorityLabels(GuiGraphics guiGraphics, MapViewport viewport) {
+		// Re-draw the region being adjusted with a distinct highlight so it is obvious which one will change.
+		if (selectedRegionIndex >= 0 && selectedRegionIndex < regions.size()) {
+			drawRegion(guiGraphics, viewport, regions.get(selectedRegionIndex), 0xFF63FF8A, 2);
+			flushLines(guiGraphics, viewport);
+		}
 		for (int i = 0; i < regions.size(); i++) {
 			AmbienceRegion region = regions.get(i);
 			if (region == null || region.shape == null) {
@@ -479,10 +502,6 @@ public class AmbienceRegionEditorScreen extends Screen {
 				continue;
 			}
 			boolean isSelected = i == selectedRegionIndex;
-			if (isSelected) {
-				// Re-draw the region being adjusted with a distinct highlight so it is obvious which one will change.
-				drawRegion(guiGraphics, viewport, region, 0xFF63FF8A, 2);
-			}
 			Component label = Component.literal(Integer.toString(region.priority));
 			guiGraphics.drawString(font, label, sx - font.width(label) / 2, sy - 4, isSelected ? 0xFF63FF8A : 0xFFFFFFFF);
 		}
@@ -538,9 +557,11 @@ public class AmbienceRegionEditorScreen extends Screen {
 			List<AmbienceRegion.Point> points = boxPoints(boxStart, boxEnd);
 			drawAdaptivePolyline(guiGraphics, viewport, points, 0xFFFFFFFF, true, 2);
 		}
+		flushLines(guiGraphics, viewport);
 	}
 
 	private void drawVertexMarker(GuiGraphics guiGraphics, MapViewport viewport, AmbienceRegion.Point point, int color, boolean large) {
+		flushLines(guiGraphics, viewport);
 		int cx = (int) Math.round(viewport.screenX(point.x));
 		int cy = (int) Math.round(viewport.screenY(point.z));
 		int half = large ? 4 : 3;
@@ -551,6 +572,11 @@ public class AmbienceRegionEditorScreen extends Screen {
 	private void drawRegion(GuiGraphics guiGraphics, MapViewport viewport, AmbienceRegion region, int color, int thickness) {
 		if (region == null || region.shape == null) {
 			return;
+		}
+		double[] bounds = screenBounds(viewport, region.shape);
+		if (bounds != null && (bounds[2] < viewport.x - 4 || bounds[0] > viewport.x + viewport.width + 4
+			|| bounds[3] < viewport.y - 4 || bounds[1] > viewport.y + viewport.height + 4)) {
+			return; // entirely off screen
 		}
 		String shapeType = region.shape.type == null ? "box" : region.shape.type.toLowerCase(Locale.ROOT);
 		if ("polygon".equals(shapeType) && region.shape.points != null && region.shape.points.size() >= 3) {
@@ -581,7 +607,9 @@ public class AmbienceRegionEditorScreen extends Screen {
 	}
 
 	private void maybeDrawCasing(GuiGraphics guiGraphics, MapViewport viewport, AmbienceRegion.Point a, AmbienceRegion.Point b, int color, int thickness) {
-		if (segmentNeedsCasing(color, a, b)) {
+		// Clip first: sampling the map for contrast is the expensive part, and off-screen segments don't need it.
+		if (clipLine(viewport, viewport.screenX(a.x), viewport.screenY(a.z), viewport.screenX(b.x), viewport.screenY(b.z)) != null
+			&& segmentNeedsCasing(color, a, b)) {
 			drawWorldLine(guiGraphics, viewport, a, b, LINE_CASING_COLOR, thickness + 2);
 		}
 	}
@@ -620,14 +648,7 @@ public class AmbienceRegionEditorScreen extends Screen {
 	}
 
 	private static double relativeLuminance(int argb) {
-		double r = srgbToLinear(((argb >> 16) & 0xFF) / 255.0);
-		double g = srgbToLinear(((argb >> 8) & 0xFF) / 255.0);
-		double b = srgbToLinear((argb & 0xFF) / 255.0);
-		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-	}
-
-	private static double srgbToLinear(double channel) {
-		return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+		return 0.2126 * SRGB_TO_LINEAR[(argb >> 16) & 0xFF] + 0.7152 * SRGB_TO_LINEAR[(argb >> 8) & 0xFF] + 0.0722 * SRGB_TO_LINEAR[argb & 0xFF];
 	}
 
 	private void drawPolyline(GuiGraphics guiGraphics, MapViewport viewport, List<AmbienceRegion.Point> points, int color, boolean closed, int thickness) {
@@ -663,13 +684,7 @@ public class AmbienceRegionEditorScreen extends Screen {
 			return;
 		}
 
-		drawLine(guiGraphics,
-			(int) Math.round(line.x1),
-			(int) Math.round(line.y1),
-			(int) Math.round(line.x2),
-			(int) Math.round(line.y2),
-			color,
-			thickness);
+		drawLine(line.x1, line.y1, line.x2, line.y2, color, thickness);
 	}
 
 	private ScreenLine clipLine(MapViewport viewport, double x1, double y1, double x2, double y2) {
@@ -705,23 +720,84 @@ public class AmbienceRegionEditorScreen extends Screen {
 		return new ScreenLine(x1 + start * dx, y1 + start * dy, x1 + end * dx, y1 + end * dy);
 	}
 
-	private void drawLine(GuiGraphics guiGraphics, int x1, int y1, int x2, int y2, int color, int thickness) {
-		// Centre the stroke on the path (offset by half its width) so a thicker casing grows symmetrically around the
-		// line instead of extending entirely to one side.
-		int half = thickness / 2;
-		int dx = x2 - x1;
-		int dy = y2 - y1;
-		int steps = Math.max(Math.abs(dx), Math.abs(dy));
-		if (steps == 0) {
-			guiGraphics.fill(RenderPipelines.GUI, x1 - half, y1 - half, x1 - half + thickness, y1 - half + thickness, color);
+	// One square-capped quad per segment, centred on the path so a thicker casing grows on both sides. Odd widths sit
+	// on the pixel centre, like the per-pixel fills this replaced.
+	private void drawLine(double x1, double y1, double x2, double y2, int color, int thickness) {
+		float h = thickness * 0.5f;
+		float c = (thickness & 1) * 0.5f;
+		float ax = (float) x1 + c, ay = (float) y1 + c, bx = (float) x2 + c, by = (float) y2 + c;
+		float dx = bx - ax, dy = by - ay;
+		float length = (float) Math.sqrt(dx * dx + dy * dy);
+		if (length < 1e-4f) {
+			dx = 1.0f;
+			dy = 0.0f;
+		} else {
+			dx /= length;
+			dy /= length;
+		}
+		float ex = dx * h, ey = dy * h; // along the segment (caps)
+		float nx = dy * h, ny = -dx * h; // across it, wound the same way as vanilla's fill
+		pendingLines.add(new LineQuad(ax - ex + nx, ay - ey + ny, ax - ex - nx, ay - ey - ny,
+			bx + ex - nx, by + ey - ny, bx + ex + nx, by + ey + ny, color));
+	}
+
+	// Submits the pending outline segments as ONE GUI element. One fill per outline pixel made every frame cost
+	// O(pixels^2): vanilla's GuiRenderState places each new element by scanning the ones already submitted.
+	private void flushLines(GuiGraphics guiGraphics, MapViewport viewport) {
+		if (pendingLines.isEmpty()) {
 			return;
 		}
-		for (int i = 0; i <= steps; i++) {
-			double t = (double) i / steps;
-			int x = (int) Math.round(x1 + dx * t);
-			int y = (int) Math.round(y1 + dy * t);
-			guiGraphics.fill(RenderPipelines.GUI, x - half, y - half, x - half + thickness, y - half + thickness, color);
+		// Same rectangle as the map's enableScissor, so lines clip exactly like the fills did.
+		ScreenRectangle clip = new ScreenRectangle(viewport.x + 1, viewport.y + 1, Math.max(0, viewport.width - 2), Math.max(0, viewport.height - 2));
+		Matrix3x2f pose = new Matrix3x2f(guiGraphics.pose());
+		guiGraphics.guiRenderState.submitGuiElement(new LineBatch(List.copyOf(pendingLines), pose, clip, clip.transformMaxBounds(pose)));
+		pendingLines.clear();
+	}
+
+	private record LineQuad(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, int color) {
+	}
+
+	private record LineBatch(List<LineQuad> quads, Matrix3x2f pose, ScreenRectangle scissorArea, ScreenRectangle bounds)
+		implements GuiElementRenderState {
+		@Override
+		public void buildVertices(VertexConsumer consumer) {
+			for (LineQuad quad : quads) {
+				consumer.addVertexWith2DPose(pose, quad.x0, quad.y0).setColor(quad.color);
+				consumer.addVertexWith2DPose(pose, quad.x1, quad.y1).setColor(quad.color);
+				consumer.addVertexWith2DPose(pose, quad.x2, quad.y2).setColor(quad.color);
+				consumer.addVertexWith2DPose(pose, quad.x3, quad.y3).setColor(quad.color);
+			}
 		}
+
+		@Override
+		public RenderPipeline pipeline() {
+			return RenderPipelines.GUI;
+		}
+
+		@Override
+		public TextureSetup textureSetup() {
+			return TextureSetup.noTexture();
+		}
+	}
+
+	// Screen-space bounding box (x0, y0, x1, y1) of a shape, or null when it isn't known without walking every point.
+	private double[] screenBounds(MapViewport viewport, AmbienceRegion.Shape shape) {
+		double minX, minZ, maxX, maxZ;
+		String type = shape.type == null ? "box" : shape.type.toLowerCase(Locale.ROOT);
+		if ("sphere".equals(type) && shape.center != null && shape.center.length >= 2) {
+			minX = shape.center[0] - shape.radius;
+			maxX = shape.center[0] + shape.radius;
+			minZ = shape.center[1] - shape.radius;
+			maxZ = shape.center[1] + shape.radius;
+		} else if (shape.min != null && shape.max != null && shape.min.length >= 2 && shape.max.length >= 2) {
+			minX = Math.min(shape.min[0], shape.max[0]);
+			maxX = Math.max(shape.min[0], shape.max[0]);
+			minZ = Math.min(shape.min[1], shape.max[1]);
+			maxZ = Math.max(shape.min[1], shape.max[1]);
+		} else {
+			return null;
+		}
+		return new double[] {viewport.screenX(minX), viewport.screenY(minZ), viewport.screenX(maxX), viewport.screenY(maxZ)};
 	}
 
 	private Component mapStatus() {
@@ -906,6 +982,10 @@ public class AmbienceRegionEditorScreen extends Screen {
 		if (region == null || region.shape == null) {
 			return false;
 		}
+		double[] bounds = screenBounds(viewport, region.shape);
+		if (bounds != null && (mouseX < bounds[0] - 7.0 || mouseX > bounds[2] + 7.0 || mouseY < bounds[1] - 7.0 || mouseY > bounds[3] + 7.0)) {
+			return false; // the cursor is nowhere near this region
+		}
 		AmbienceRegion.Point worldPoint = viewport.toWorld(mouseX, mouseY);
 		if (region.shape.matches(worldPoint.x, 0.0, worldPoint.z, 0.0)) {
 			return true;
@@ -1027,14 +1107,14 @@ public class AmbienceRegionEditorScreen extends Screen {
 	}
 
 	private void pushUndoWithoutClearingRedo() {
-		undoStack.addLast(copyRegions(regions));
+		undoStack.addLast(snapshotRegions());
 		while (undoStack.size() > MAX_HISTORY) {
 			undoStack.removeFirst();
 		}
 	}
 
 	private void pushRedo() {
-		redoStack.addLast(copyRegions(regions));
+		redoStack.addLast(snapshotRegions());
 		while (redoStack.size() > MAX_HISTORY) {
 			redoStack.removeFirst();
 		}
@@ -1219,6 +1299,24 @@ public class AmbienceRegionEditorScreen extends Screen {
 		points.add(new AmbienceRegion.Point(maxX, maxZ));
 		points.add(new AmbienceRegion.Point(minX, maxZ));
 		return points;
+	}
+
+	// Undo/redo snapshots share each region's shape: shapes are never edited after a region is created (only its
+	// priority changes, in place), so deep-copying every point on every edit only cost time and memory.
+	private List<AmbienceRegion> snapshotRegions() {
+		List<AmbienceRegion> copies = new ArrayList<>(regions.size());
+		for (AmbienceRegion region : regions) {
+			if (region != null) {
+				AmbienceRegion copy = new AmbienceRegion();
+				copy.id = region.id;
+				copy.profile = region.profile;
+				copy.dimension = region.dimension;
+				copy.priority = region.priority;
+				copy.shape = region.shape;
+				copies.add(copy);
+			}
+		}
+		return copies;
 	}
 
 	private List<AmbienceRegion> copyRegions(List<AmbienceRegion> source) {
