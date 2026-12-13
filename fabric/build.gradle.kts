@@ -154,7 +154,7 @@ modrinth {
     projectId.set("wynniris")
     versionNumber.set("${WYNNIRIS_VERSION}+${MINECRAFT_VERSION}-fabric")
     versionName.set("WynnIris ${WYNNIRIS_VERSION} for ${MINECRAFT_VERSION}")
-    versionType.set("release")
+    versionType.set(providers.gradleProperty("releaseType").orElse("release"))
     uploadFile.set(tasks.named("remapJar"))
     gameVersions.addAll(MINECRAFT_VERSION)
     loaders.addAll("fabric")
@@ -169,7 +169,7 @@ tasks.register<net.darkhax.curseforgegradle.TaskPublishCurseForge>("publishCurse
 
     val mainFile = upload(1522142, tasks.named("remapJar"))
     mainFile.displayName = "WynnIris ${WYNNIRIS_VERSION} for ${MINECRAFT_VERSION}"
-    mainFile.releaseType = "release"
+    mainFile.releaseType = providers.gradleProperty("releaseType").orElse("release").get()
     mainFile.changelog = providers.gradleProperty("changelog").orElse("").get()
     mainFile.changelogType = "markdown"
     mainFile.addGameVersion(MINECRAFT_VERSION)
