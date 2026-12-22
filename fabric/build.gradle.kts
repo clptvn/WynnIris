@@ -208,7 +208,8 @@ modrinth {
     versionName.set("WynnIris ${WYNNIRIS_VERSION} for ${MINECRAFT_VERSION}")
     versionType.set(providers.gradleProperty("releaseType").orElse("release"))
     uploadFile.set(tasks.named("jar"))
-    gameVersions.addAll(MINECRAFT_VERSION)
+    // The same jar runs on 26.4.1: classes compile identically against both, and both are tested in-world.
+    gameVersions.addAll(MINECRAFT_VERSION, "26.4.1")
     loaders.addAll("fabric")
     changelog.set(providers.gradleProperty("changelog").orElse(""))
     dependencies {
@@ -225,6 +226,7 @@ tasks.register<net.darkhax.curseforgegradle.TaskPublishCurseForge>("publishCurse
     mainFile.changelog = providers.gradleProperty("changelog").orElse("").get()
     mainFile.changelogType = "markdown"
     mainFile.addGameVersion(MINECRAFT_VERSION)
+    mainFile.addGameVersion("26.4.1")
     mainFile.addModLoader("Fabric")
     mainFile.addEnvironment("Client")
     mainFile.addRequirement("sodium")
