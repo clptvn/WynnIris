@@ -250,19 +250,17 @@ public class IrisConfig implements ConfigEntryPoint {
 			);
 		settingsPage.addOptionGroup(mountArmorGroup);
 
-		// Debug logging: only in experimental builds
-		if (net.irisshaders.iris.BuildConfig.WYNNIRIS_EXPERIMENTAL) {
-			var debugGroup = builder.createOptionGroup()
-				.addOption(builder.createBooleanOption(Identifier.fromNamespaceAndPath("iris", "wynncraft_debug_logging"))
-					.setDefaultValue(false)
-					.setBinding(value -> IrisVideoSettings.wynncraftDebugLogging = value, () -> IrisVideoSettings.wynncraftDebugLogging)
-					.setName(Component.translatable("options.iris.wynncraftDebugLogging"))
-					.setTooltip(Component.translatable("options.iris.wynncraftDebugLogging.tooltip"))
-					.setStorageHandler(SAVE_HANDLER)
-					.setImpact(OptionImpact.LOW)
-				);
-			settingsPage.addOptionGroup(debugGroup);
-		}
+		// Debug logging: in every build so players can send logs. Not saved, so it is off again after a restart.
+		var debugGroup = builder.createOptionGroup()
+			.addOption(builder.createBooleanOption(Identifier.fromNamespaceAndPath("iris", "wynncraft_debug_logging"))
+				.setDefaultValue(false)
+				.setBinding(value -> IrisVideoSettings.wynncraftDebugLogging = value, () -> IrisVideoSettings.wynncraftDebugLogging)
+				.setName(Component.translatable("options.iris.wynncraftDebugLogging"))
+				.setTooltip(Component.translatable("options.iris.wynncraftDebugLogging.tooltip"))
+				.setStorageHandler(SAVE_HANDLER)
+				.setImpact(OptionImpact.LOW)
+			);
+		settingsPage.addOptionGroup(debugGroup);
 
 		builder.registerOwnModOptions().setName(Iris.MODNAME).setNonTintedIcon(WYNNIRIS_CONFIG_ICON).setColorTheme(builder.createColorTheme().setBaseThemeRGB(0xFFf556e2))
 			.setVersion(Iris.getVersionSimple())

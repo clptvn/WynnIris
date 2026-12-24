@@ -30,7 +30,7 @@ public class CameraUniforms {
 		uniforms
 			.uniform1f(ONCE, "near", () -> 0.05)
 			.uniform1f(PER_FRAME, "far", CameraUniforms::getRenderDistanceInBlocks)
-			.uniform1f(PER_FRAME, "iris_wynncraftDhFar", CameraUniforms::getDhFar)
+			.uniform1f(PER_FRAME, "iris_wynncraftDhFar", CameraUniforms::getLoadedChunksEnd)
 			.uniform3d(PER_FRAME, "cameraPosition", tracker::getCurrentCameraPosition)
 			.uniform1f(PER_FRAME, "eyeAltitude", tracker::getCurrentCameraPositionY)
 			.uniform3d(PER_FRAME, "previousCameraPosition", tracker::getPreviousCameraPosition)
@@ -46,13 +46,14 @@ public class CameraUniforms {
 	}
 
 	/**
-	 * far for DH programs: the distance to the nearest chunk the client doesn't have. Servers can send fewer
+	 * far for DH programs, and where Voxy LOD terrain starts: the distance to the nearest chunk the client doesn't
+	 * have. Servers can send fewer
 	 * chunks than the render distance they report, and packs fade DH in just inside far, which left a ring
 	 * with neither vanilla nor DH terrain. Sodium only builds a chunk once all 8 neighbours are loaded, so a
 	 * missing chunk hides the 3x3 around it.
 	 */
 	// ponytail: scans every chunk in render distance per frame, cache per camera chunk if it shows in profiles
-	private static float getDhFar() {
+	public static float getLoadedChunksEnd() {
 		float far = getRenderDistanceInBlocks();
 		var level = client.level;
 		if (level == null) return far;

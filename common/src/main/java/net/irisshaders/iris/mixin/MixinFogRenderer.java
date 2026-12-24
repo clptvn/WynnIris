@@ -202,7 +202,7 @@ public class MixinFogRenderer {
 		}
 
 		// Debug logging for fog diagnostics — only logs on biome or fog distance change
-		if (net.irisshaders.iris.BuildConfig.WYNNIRIS_EXPERIMENTAL && IrisVideoSettings.wynncraftDebugLogging) {
+		if (IrisVideoSettings.wynncraftDebugLogging) {
 			try {
 				float tickDelta = CapturedRenderingState.INSTANCE.getTickDelta();
 

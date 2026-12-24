@@ -28,10 +28,15 @@ public final class VoxyLodDepth {
 
 	private final IntSupplier translucentDepth;
 	private final IntSupplier opaqueDepth;
+	// For describe(): the pipeline and its voxy$getPipelineData accessor.
+	private final Object pipeline;
+	private final Method getPipeData;
 
-	private VoxyLodDepth(IntSupplier translucentDepth, IntSupplier opaqueDepth) {
+	private VoxyLodDepth(IntSupplier translucentDepth, IntSupplier opaqueDepth, Object pipeline, Method getPipeData) {
 		this.translucentDepth = translucentDepth;
 		this.opaqueDepth = opaqueDepth;
+		this.pipeline = pipeline;
+		this.getPipeData = getPipeData;
 	}
 
 	/**
@@ -59,7 +64,8 @@ public final class VoxyLodDepth {
 			Method getPipeData = pipeHolderCls.getMethod("voxy$getPipelineData");
 			return new VoxyLodDepth(
 				VoxyEntityDepthClearPass.makeDepthSupplier(pipeline, getPipeData, "fbTranslucent"),
-				VoxyEntityDepthClearPass.makeDepthSupplier(pipeline, getPipeData, "fb"));
+				VoxyEntityDepthClearPass.makeDepthSupplier(pipeline, getPipeData, "fb"),
+				pipeline, getPipeData);
 		} catch (Throwable t) {
 			// Voxy-absent is handled above (ClassNotFoundException / isInstance);
 			// reaching here means Voxy IS present but its API changed. Silent
@@ -82,5 +88,41 @@ public final class VoxyLodDepth {
 	public int currentDepthTexId() {
 		int id = translucentDepth.getAsInt();
 		return id != 0 ? id : opaqueDepth.getAsInt();
+	}
+
+	/**
+	 * For the debug log: Voxy's two depth texture ids, whether this pack has Voxy copy its LOD terrain into the
+	 * game's depth as well (a pack opts out with excludeLodsFromVanillaDepth), and how far Voxy draws.
+	 */
+	public String describe() {
+		String writesGameDepth;
+		try {
+			Object data = getPipeData.invoke(pipeline);
+			writesGameDepth = data == null ? "no pipeline data" : String.valueOf(data.getClass().getField("renderToVanillaDepth").get(data));
+		} catch (Throwable t) {
+			writesGameDepth = "unknown (" + t.getClass().getSimpleName() + ")";
+		}
+		return "depthTex=" + translucentDepth.getAsInt() + "/" + opaqueDepth.getAsInt()
+			+ " writesGameDepth=" + writesGameDepth + " farPlane=" + (int) farPlane();
+	}
+
+	private static java.lang.reflect.Field renderDistance; // VoxyConfig.sectionRenderDistance, in units of 16 chunks
+	private static Object config;
+	private static boolean configLooked;
+
+	/** How far Voxy draws, in blocks, or 0 when Voxy is absent or its setting can't be read. */
+	public static float farPlane() {
+		try {
+			if (!configLooked) {
+				configLooked = true;
+				Class<?> cls = Class.forName("me.cortex.voxy.client.config.VoxyConfig");
+				renderDistance = cls.getField("sectionRenderDistance");
+				config = cls.getField("CONFIG").get(null);
+			}
+			return config == null ? 0.0f : renderDistance.getFloat(config) * 256.0f;
+		} catch (Throwable t) { // Voxy absent, or its config changed
+			config = null;
+			return 0.0f;
+		}
 	}
 }

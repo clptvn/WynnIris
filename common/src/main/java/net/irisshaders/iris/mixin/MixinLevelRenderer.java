@@ -267,16 +267,11 @@ public class MixinLevelRenderer {
 		return new OuterWrappedRenderType("iris:is_outline", type, IsOutlineRenderStateShard.INSTANCE);
 	}
 
-	// Wynncraft translucent entity deferral (per-mesh, signal-gated).
-	// Start capturing translucent entity draw calls at the beginning of the render pass.
-	// Only meshes with the Wynncraft translucency signal (vertex color G=254, B=0) are deferred.
-	// Non-signal meshes draw immediately. This fixes both the VFX black halo (by deferring VFX
-	// past beginTranslucents) and the display entity translucency bleed (by not deferring non-VFX).
+	// Wynncraft translucent entity deferral: with a shader pack, see-through item layers are held back from the
+	// start of the main pass and drawn after beginTranslucents (see ImmediateState). Solid layers draw as normal.
 	@Inject(method = { "method_62214", NeoLambdas.NEO_RENDER_MAIN_PASS }, require = 1, at = @At("HEAD"))
 	private void iris$beginCaptureTranslucentEntities(CallbackInfo ci) {
-		ImmediateState.captureItemEntityBatches = true;
-		ImmediateState.capturePhotonTranslucentVfxPipelines = pipeline instanceof IrisRenderingPipeline irisPipeline
-			&& irisPipeline.shouldUseWynncraftFallbackVfxTranslucency();
+		ImmediateState.captureItemEntityBatches = pipeline instanceof IrisRenderingPipeline;
 		ImmediateState.captureSource = this.renderBuffers.bufferSource();
 	}
 

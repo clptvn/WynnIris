@@ -254,7 +254,7 @@
   "options.iris.wynncraftAmbienceRegionMapLoaded": "Map tiles %d/%d",
   "options.iris.wynncraftAmbienceRegionMapStatus": "%s | %s",
   "options.iris.wynncraftAmbienceRegionMapStatusPolygon": "%s | click the first point to close | %s",
-  "options.iris.wynncraftDebugLogging.tooltip": "Enables verbose debug logging for WynnIris features (transitions, glint effects, skybox detection). Logs to latest.log. Turn off for normal play.",
+  "options.iris.wynncraftDebugLogging.tooltip": "Writes extra WynnIris details to your game log (latest.log) to help track down bugs. Only turn this on if a WynnIris developer asks you to. The log grows quickly while this is on and can take up a lot of disk space if left on for a long time. Turns itself off when you restart the game.",
   "label.iris.true": "On",
   "label.iris.false": "Off"
 }

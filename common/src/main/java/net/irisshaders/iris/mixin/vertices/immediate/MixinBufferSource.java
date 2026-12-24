@@ -34,7 +34,7 @@ public class MixinBufferSource {
 		return builder;
 	}
 
-	// Mark the item VFX builder while ItemRenderer is rendering a tint-signaled layer.
+	// Mark the item VFX builder while ItemRenderer is rendering a see-through layer.
 	@Inject(method = "getBuffer",
 		at = @At("RETURN"))
 	private void iris$trackTranslucentBuilder(RenderType renderType, CallbackInfoReturnable<VertexConsumer> cir) {

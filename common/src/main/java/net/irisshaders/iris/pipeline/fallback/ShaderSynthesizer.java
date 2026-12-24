@@ -134,7 +134,8 @@ public class ShaderSynthesizer {
 			    int irisW_signalG = int(round(Color.g * 255.0));
 			    int irisW_signalB = int(round(Color.b * 255.0));
 			    if (irisW_signalG == 254 && irisW_signalB == 0 && irisW_signalR >= 1 && irisW_signalR <= 254) {
-			        float irisW_targetA = max(0.105, 1.0 - float(irisW_signalR) / 100.0);
+			        // As Wynncraft's shader: alpha * (1 - level / 100), nothing left from level 100 up.
+			        float irisW_targetA = max(0.0, 1.0 - float(irisW_signalR) / 100.0);
 			        iris_vertexColor = vec4(ColorModulator.rgb, ColorModulator.a * irisW_targetA);
 			    }
 			""");
