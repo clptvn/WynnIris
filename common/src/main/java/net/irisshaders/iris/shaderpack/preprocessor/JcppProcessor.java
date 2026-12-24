@@ -3,6 +3,7 @@ package net.irisshaders.iris.shaderpack.preprocessor;
 import net.irisshaders.iris.helpers.StringPair;
 import org.anarres.cpp.Feature;
 import org.anarres.cpp.LexerException;
+import org.anarres.cpp.Macro;
 import org.anarres.cpp.Preprocessor;
 import org.anarres.cpp.StringLexerSource;
 import org.anarres.cpp.Token;
@@ -40,7 +41,12 @@ public class JcppProcessor {
 		// in errors...
 		try {
 			for (StringPair envDefine : environmentDefines) {
-				pp.addMacro(envDefine.key(), envDefine.value());
+				if (envDefine.value().isEmpty()) {
+					// An empty replacement has no tokens. The name-only overload expands to 1.
+					pp.addMacro(new Macro(envDefine.key()));
+				} else {
+					pp.addMacro(envDefine.key(), envDefine.value());
+				}
 			}
 		} catch (LexerException e) {
 			throw new RuntimeException("Unexpected LexerException processing macros", e);
