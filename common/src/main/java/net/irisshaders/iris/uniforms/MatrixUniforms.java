@@ -89,7 +89,7 @@ public final class MatrixUniforms {
 				this.previous = copy;
 				return new Matrix4f(copy);
 			}
-			Matrix4f previous = new Matrix4f(this.previous);
+			Matrix4f previous = this.previous;
 
 			this.previous = copy;
 
