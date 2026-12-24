@@ -13,6 +13,7 @@ import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.BlockItem;
@@ -134,9 +135,10 @@ public class ItemStackStateLayerMixin {
 		if (quads == null || quads.isEmpty()) return packedLight;
 
 		try {
+			TextureAtlasSprite previous = null;
 			for (var quad : quads) {
 				var sprite = quad.sprite();
-				if (sprite == null) continue;
+				if (sprite == null || sprite == previous) continue;
 				var contents = sprite.contents();
 				if (contents == null) continue;
 				var image = ((SpriteContentsAccessor) contents).getOriginalImage();
@@ -147,6 +149,7 @@ public class ItemStackStateLayerMixin {
 
 				// NativeImage.getPixel returns ARGB format
 				int pixel = image.getPixel(w / 2, h / 2);
+				previous = sprite;
 				int a = (pixel >> 24) & 0xFF;
 				int g = (pixel >> 8) & 0xFF;
 				int b = (pixel >> 0) & 0xFF;
