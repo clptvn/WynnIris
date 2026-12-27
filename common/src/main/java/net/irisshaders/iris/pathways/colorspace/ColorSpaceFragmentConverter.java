@@ -65,6 +65,7 @@ public class ColorSpaceFragmentConverter implements ColorSpaceConverter {
 		this.width = width;
 		this.height = height;
 		this.colorSpace = colorSpace;
+		if (colorSpace == ColorSpace.SRGB) return;
 
 		String vertexSource;
 		String source;
