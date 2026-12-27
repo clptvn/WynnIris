@@ -1,5 +1,7 @@
 package net.irisshaders.iris.pathways;
 
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.Allocation;
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.PostTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -786,18 +788,20 @@ public class WynncraftSkyboxRenderer {
 	private float paintExponent = 1.0f;
 	private final Vector3f solidColor = new Vector3f();
 	// The scene color once translucents drew, compared with the sky paint to find sky nothing drew over.
-	private GpuTexture afterTranslucents;
+	private final Allocation allocation;
+	private PostTexture afterTranslucents;
 	private GpuTextureView afterTranslucentsView;
 	private boolean painted;
 	private boolean captured;
 
-	public WynncraftSkyboxRenderer(PackSamplers samplers, FrameUniforms frameUniforms) {
+	public WynncraftSkyboxRenderer(PackSamplers samplers, FrameUniforms frameUniforms, Allocation allocation) {
+		this.allocation = allocation;
 		this.paintPass = this.createPass(samplers, frameUniforms, "wynncraftSkyPaint");
 		this.effectsPass = this.createPass(samplers, frameUniforms, "wynncraftSkyEffects");
 	}
 
 	private WynncraftPostPass createPass(PackSamplers samplers, FrameUniforms frameUniforms, String name) {
-		return new WynncraftPostPass(samplers, frameUniforms, name, FRAGMENT_SOURCE,
+		return new WynncraftPostPass(samplers, frameUniforms, allocation, name, FRAGMENT_SOURCE,
 			List.of("DepthTex", "ColorTex", "DhDepthTex", "VoxyDepthTex", "PaintTex", "AfterTex"), uniforms -> uniforms
 				.uniform1f(UniformUpdateFrequency.CUSTOM, "GameTime", () -> this.gameTime)
 				.uniform1f(UniformUpdateFrequency.CUSTOM, "Opacity", () -> this.opacity)
@@ -846,15 +850,15 @@ public class WynncraftSkyboxRenderer {
 		GpuTexture scene = sceneColor.texture();
 		int width = sceneColor.getWidth(0);
 		int height = sceneColor.getHeight(0);
-		if (this.afterTranslucents == null || this.afterTranslucents.getWidth(0) != width || this.afterTranslucents.getHeight(0) != height
-			|| this.afterTranslucents.getFormat() != scene.getFormat()) {
+		if (this.afterTranslucents == null || this.afterTranslucents.texture().getWidth(0) != width || this.afterTranslucents.texture().getHeight(0) != height
+			|| this.afterTranslucents.texture().getFormat() != scene.getFormat()) {
 			this.closeAfterTranslucents();
 			var device = RenderSystem.getDevice();
-			this.afterTranslucents = device.createTexture("wynncraftSkyAfterTranslucents",
-				GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, scene.getFormat(), width, height, 1, 1);
-			this.afterTranslucentsView = device.createTextureView(this.afterTranslucents);
+			this.afterTranslucents = PostTexture.acquire(allocation, "wynncraftSkyAfterTranslucents", width, height,
+				scene.getFormat(), GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING);
+			this.afterTranslucentsView = device.createTextureView(this.afterTranslucents.texture());
 		}
-		RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(scene, this.afterTranslucents, 0, 0, 0, 0, 0, width, height);
+		RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(scene, this.afterTranslucents.texture(), 0, 0, 0, 0, 0, width, height);
 	}
 
 	/** After the pack's final pass, puts the exact skybox back on sky nothing drew over (see Mode 2). */

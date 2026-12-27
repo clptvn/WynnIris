@@ -220,7 +220,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	// Mist Woods fog depth: opaque terrain plus translucent entities, without translucent terrain. 26.4 draws
 	// translucent entities after the opaque-depth copy (depthtex1), so fogging by that copy alone treated the
 	// mounted player's limbs, armor overlay and other translucent mobs as the ground behind them.
-	private GpuTexture biomeFogDepth;
+	private AmbienceRenderTargetPool.PostTexture biomeFogDepth;
 	private GpuTextureView biomeFogDepthView;
 	private boolean biomeFogDepthReady;
 	private final RenderTargets renderTargets;
@@ -646,11 +646,11 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			this.currentColorSpace = IrisVideoSettings.colorSpace;
 
 			// Built before the pack sampler layout is frozen below (Vulkan allocates it once).
-			this.wynncraftBiomeFogRenderer = new WynncraftBiomeFogRenderer(this.packSamplers, this.frameUniforms);
+			this.wynncraftBiomeFogRenderer = new WynncraftBiomeFogRenderer(this.packSamplers, this.frameUniforms, this.ambiencePoolAllocation);
 			cleanup.add(this.wynncraftBiomeFogRenderer::destroy);
-			this.wynncraftSkyboxRenderer = new WynncraftSkyboxRenderer(this.packSamplers, this.frameUniforms);
+			this.wynncraftSkyboxRenderer = new WynncraftSkyboxRenderer(this.packSamplers, this.frameUniforms, this.ambiencePoolAllocation);
 			cleanup.add(this.wynncraftSkyboxRenderer::destroy);
-			this.wynncraftTransitionRenderer = new WynncraftTransitionRenderer(this.packSamplers, this.frameUniforms);
+			this.wynncraftTransitionRenderer = new WynncraftTransitionRenderer(this.packSamplers, this.frameUniforms, this.ambiencePoolAllocation);
 			cleanup.add(this.wynncraftTransitionRenderer::destroy);
 
 			this.packSamplers.beginFrame(this.frameUniforms.snapshot());
@@ -1662,14 +1662,14 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	/** Copies the main depth right after translucent entities, before translucent terrain. */
 	public void copyTranslucentEntityDepth() {
 		GpuTexture depth = Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTexture();
-		if (biomeFogDepth == null || !matches(biomeFogDepth, depth)) {
+		if (biomeFogDepth == null || !matches(biomeFogDepth.texture(), depth)) {
 			destroyBiomeFogDepth();
-			biomeFogDepth = RenderSystem.getDevice().createTexture("WynnIris biome fog depth",
-				GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, depth.getFormat(), depth.getWidth(0), depth.getHeight(0), 1, 1);
-			biomeFogDepthView = RenderSystem.getDevice().createTextureView(biomeFogDepth);
+			biomeFogDepth = AmbienceRenderTargetPool.PostTexture.acquire(ambiencePoolAllocation, "WynnIris biome fog depth",
+				depth.getWidth(0), depth.getHeight(0), depth.getFormat(), GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING);
+			biomeFogDepthView = RenderSystem.getDevice().createTextureView(biomeFogDepth.texture());
 		}
 		RenderSystem.getDevice().createCommandEncoder()
-			.copyTextureToTexture(depth, biomeFogDepth, 0, 0, 0, 0, 0, depth.getWidth(0), depth.getHeight(0));
+			.copyTextureToTexture(depth, biomeFogDepth.texture(), 0, 0, 0, 0, 0, depth.getWidth(0), depth.getHeight(0));
 		biomeFogDepthReady = true;
 	}
 

@@ -1,5 +1,6 @@
 package net.irisshaders.iris.pathways;
 
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.Allocation;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
 import net.irisshaders.iris.samplers.PackSamplers;
@@ -115,8 +116,8 @@ public class WynncraftBiomeFogRenderer {
 	private float fogDensity;
 	private float sunTintReductionStrength;
 
-	public WynncraftBiomeFogRenderer(PackSamplers samplers, FrameUniforms frameUniforms) {
-		this.pass = new WynncraftPostPass(samplers, frameUniforms, "wynncraftBiomeFog", FRAGMENT_SOURCE,
+	public WynncraftBiomeFogRenderer(PackSamplers samplers, FrameUniforms frameUniforms, Allocation allocation) {
+		this.pass = new WynncraftPostPass(samplers, frameUniforms, allocation, "wynncraftBiomeFog", FRAGMENT_SOURCE,
 			List.of("DepthTex", "DepthTexNoTranslucents", "ColorTex"), uniforms -> uniforms
 				.uniform1f(UniformUpdateFrequency.CUSTOM, "FogStart", () -> this.fogStart)
 				.uniform1f(UniformUpdateFrequency.CUSTOM, "FogEnd", () -> this.fogEnd)

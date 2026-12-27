@@ -1,5 +1,7 @@
 package net.irisshaders.iris.pathways;
 
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.Allocation;
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.PostTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -49,12 +51,14 @@ public final class WynncraftPostPass {
 	private final String name;
 	private final CompositeProgram program;
 	private final Map<String, GpuTextureView> inputs = new HashMap<>();
-	private GpuTexture swap;
+	private final Allocation allocation;
+	private PostTexture swap;
 	private GpuTextureView swapView;
 
-	public WynncraftPostPass(PackSamplers samplers, FrameUniforms frameUniforms, String name, String fragment, List<String> inputNames,
+	public WynncraftPostPass(PackSamplers samplers, FrameUniforms frameUniforms, Allocation allocation, String name, String fragment, List<String> inputNames,
 							 Consumer<DrawUniforms> uniforms) {
 		this.name = name;
+		this.allocation = allocation;
 		var outputs = new ColorAttachmentPlan.Builder().program(name, new int[]{0}, Set.of()).build(1).program(name);
 		// Internal sources skip the pack preprocessor, so expand #define macros before the GLSL parser sees them.
 		String expanded = JcppProcessor.glslPreprocessSource(fragment, List.of());
@@ -89,7 +93,7 @@ public final class WynncraftPostPass {
 		try {
 			this.program.draw(List.of(this.swapView), new ViewportData(1, 0, 0), 0, SystemTimeUniforms.COUNTER.getAsInt());
 			RenderSystem.getDevice().createCommandEncoder()
-				.copyTextureToTexture(this.swap, target.texture(), 0, 0, 0, 0, 0, target.getWidth(0), target.getHeight(0));
+				.copyTextureToTexture(this.swap.texture(), target.texture(), 0, 0, 0, 0, 0, target.getWidth(0), target.getHeight(0));
 		} finally {
 			this.inputs.clear();
 			ImmediateState.temporarilyIgnorePass = ignoring;
@@ -105,16 +109,16 @@ public final class WynncraftPostPass {
 		int width = target.getWidth(0);
 		int height = target.getHeight(0);
 
-		if (this.swap != null && this.swap.getWidth(0) == width && this.swap.getHeight(0) == height
-			&& this.swap.getFormat() == target.texture().getFormat()) {
+		if (this.swap != null && this.swap.texture().getWidth(0) == width && this.swap.texture().getHeight(0) == height
+			&& this.swap.texture().getFormat() == target.texture().getFormat()) {
 			return;
 		}
 
 		this.closeSwap();
 		var device = RenderSystem.getDevice();
-		this.swap = device.createTexture(this.name, GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING,
-			target.texture().getFormat(), width, height, 1, 1);
-		this.swapView = device.createTextureView(this.swap);
+		this.swap = PostTexture.acquire(allocation, this.name, width, height, target.texture().getFormat(),
+			GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING);
+		this.swapView = device.createTextureView(this.swap.texture());
 	}
 
 	private void closeSwap() {

@@ -1,5 +1,6 @@
 package net.irisshaders.iris.pathways;
 
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.Allocation;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
 import net.irisshaders.iris.samplers.PackSamplers;
@@ -83,8 +84,8 @@ public class WynncraftTransitionRenderer {
 	private int transType;
 	private float transProgress;
 
-	public WynncraftTransitionRenderer(PackSamplers samplers, FrameUniforms frameUniforms) {
-		this.pass = new WynncraftPostPass(samplers, frameUniforms, "wynncraftTransition", FRAGMENT_SOURCE, List.of("ColorTex"), uniforms -> uniforms
+	public WynncraftTransitionRenderer(PackSamplers samplers, FrameUniforms frameUniforms, Allocation allocation) {
+		this.pass = new WynncraftPostPass(samplers, frameUniforms, allocation, "wynncraftTransition", FRAGMENT_SOURCE, List.of("ColorTex"), uniforms -> uniforms
 			.uniform1f(UniformUpdateFrequency.CUSTOM, "GameTime", () -> this.gameTime)
 			.uniform2f(UniformUpdateFrequency.CUSTOM, "ScreenSize", () -> this.screenSize)
 			.uniform1i(UniformUpdateFrequency.CUSTOM, "TransType", () -> this.transType)
