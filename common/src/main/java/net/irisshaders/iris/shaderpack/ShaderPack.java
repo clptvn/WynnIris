@@ -589,6 +589,8 @@ public class ShaderPack {
 			if (dimensionMap.containsKey(dimension)) {
 				String name = dimensionMap.get(dimension);
 				if (dimensionIds.contains(name)) {
+					// Packs without dimension.properties map both the Overworld and the fallback to world0.
+					if (name.equals(dimensionMap.get(new NamespacedId("*", "*")))) return base;
 					return new ProgramSet(AbsolutePackPath.fromAbsolutePath("/" + name), sourceProvider, shaderProperties, this);
 				} else {
 					Iris.logger.error(
