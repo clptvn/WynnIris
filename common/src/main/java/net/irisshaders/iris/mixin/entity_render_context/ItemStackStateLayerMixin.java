@@ -1,7 +1,6 @@
 package net.irisshaders.iris.mixin.entity_render_context;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
@@ -46,14 +45,11 @@ public class ItemStackStateLayerMixin {
 	@Unique
 	private int iris$skyboxPixel;
 
-	@WrapOperation(method = "submit", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/SubmitNodeCollector;submitItem(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/world/item/ItemDisplayContext;III[ILnet/minecraft/client/resources/model/geometry/ItemQuads;Lnet/minecraft/client/renderer/item/ItemStackRenderState$FoilType;)V"))
-	private void iris$submitSkyboxLayer(SubmitNodeCollector collector, PoseStack poseStack, ItemDisplayContext context,
+	@WrapWithCondition(method = "submit", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/SubmitNodeCollector;submitItem(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/world/item/ItemDisplayContext;III[ILnet/minecraft/client/resources/model/geometry/ItemQuads;Lnet/minecraft/client/renderer/item/ItemStackRenderState$FoilType;)V"))
+	private boolean iris$submitSkyboxLayer(SubmitNodeCollector collector, PoseStack poseStack, ItemDisplayContext context,
 		int light, int overlay, int outline, int[] tints, net.minecraft.client.resources.model.geometry.ItemQuads layerQuads,
-		ItemStackRenderState.FoilType foil, Operation<Void> original) {
-		if (iris$skyboxId > 0 && iris$noteSkyboxLayer(poseStack.last().pose(), tints, layerQuads.all())) {
-			return;
-		}
-		original.call(collector, poseStack, context, light, overlay, outline, tints, layerQuads, foil);
+		ItemStackRenderState.FoilType foil) {
+		return iris$skyboxId == 0 || !iris$noteSkyboxLayer(poseStack.last().pose(), tints, layerQuads.all());
 	}
 
 	/**
