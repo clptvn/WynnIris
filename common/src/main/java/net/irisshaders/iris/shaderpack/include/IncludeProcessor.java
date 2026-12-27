@@ -19,7 +19,8 @@ public class IncludeProcessor {
 
 	// TODO: Actual error handling
 
-	public ImmutableList<String> getIncludedFile(AbsolutePackPath path) {
+	// ProgramSet workers share this recursive cache. Preprocessing runs outside the lock.
+	public synchronized ImmutableList<String> getIncludedFile(AbsolutePackPath path) {
 		ImmutableList<String> lines = cache.get(path);
 
 		if (lines == null) {

@@ -63,7 +63,7 @@ public class ProgramSet implements ProgramSetInterface {
 
 		try (ExecutorService service = Executors.newFixedThreadPool(10)) {
 			for (ProgramArrayId id : ProgramArrayId.values()) {
-				ProgramSource[] sources = readProgramArray(directory, sourceProvider, id.getSourcePrefix(), shaderProperties, readTesselation);
+				ProgramSource[] sources = readProgramArray(service, directory, sourceProvider, id.getSourcePrefix(), shaderProperties, readTesselation);
 				compositePrograms.put(id, sources);
 				ComputeSource[][] computes = new ComputeSource[id.getNumPrograms()][];
 				boolean hasNoComputes = true;
@@ -160,15 +160,20 @@ public class ProgramSet implements ProgramSetInterface {
 		return new ComputeSource(program, computeSource, programSet, properties);
 	}
 
-	private ProgramSource[] readProgramArray(AbsolutePackPath directory,
+	private ProgramSource[] readProgramArray(ExecutorService service, AbsolutePackPath directory,
 											 Function<AbsolutePackPath, String> sourceProvider, String name,
-											 ShaderProperties shaderProperties, boolean readTesselation) {
+											 ShaderProperties shaderProperties, boolean readTesselation) throws ExecutionException, InterruptedException {
 		ProgramSource[] programs = new ProgramSource[100];
+		List<Future<ProgramSource>> reads = new ArrayList<>(programs.length);
 
 		for (int i = 0; i < programs.length; i++) {
 			String suffix = i == 0 ? "" : Integer.toString(i);
 
-			programs[i] = readProgramSource(directory, sourceProvider, name + suffix, this, shaderProperties, readTesselation);
+			reads.add(service.submit(() -> readProgramSource(directory, sourceProvider, name + suffix, this, shaderProperties, readTesselation)));
+		}
+
+		for (int i = 0; i < programs.length; i++) {
+			programs[i] = reads.get(i).get();
 		}
 
 		return programs;
