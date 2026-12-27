@@ -1,8 +1,9 @@
 package net.irisshaders.iris.pathways;
 
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.Allocation;
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.PostTexture;
 import com.google.common.collect.ImmutableSet;
 import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -21,7 +22,6 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL30C;
 
 import java.util.OptionalInt;
 
@@ -856,14 +856,15 @@ public class WynncraftSkyboxRenderer {
 	private int height;
 	private Program program;
 	private GlFramebuffer framebuffer;
-	private int swapTexture;
+	private final Allocation allocation;
+	private PostTexture swapTexture;
 	// The sky paint writes the pack's scene color (colortex0), which has its own format (often HDR), so it gets
 	// its own target. It stays around as "the scene as the paint left it" for the sky restore.
 	private GlFramebuffer paintFramebuffer;
-	private int paintTexture;
+	private PostTexture paintTexture;
 	// The scene color once translucents drew, compared with the paint to find sky nothing drew over.
 	private GlFramebuffer sceneFramebuffer;
-	private int afterTexture;
+	private PostTexture afterTexture;
 	private InternalTextureFormat sceneFormat;
 	private boolean painted;
 	private boolean captured;
@@ -882,7 +883,8 @@ public class WynncraftSkyboxRenderer {
 	private float paintExponent = 1.0f;
 	private final Vector3f solidColor = new Vector3f();
 
-	public WynncraftSkyboxRenderer(int width, int height) {
+	public WynncraftSkyboxRenderer(int width, int height, Allocation allocation) {
+		this.allocation = allocation;
 		rebuild(width, height);
 	}
 
@@ -892,8 +894,8 @@ public class WynncraftSkyboxRenderer {
 			program = null;
 			framebuffer.destroy();
 			framebuffer = null;
-			GlStateManager._deleteTexture(swapTexture);
-			swapTexture = 0;
+			swapTexture.close();
+			swapTexture = null;
 			destroySceneTextures();
 		}
 
@@ -957,16 +959,14 @@ public class WynncraftSkyboxRenderer {
 		builder.addDynamicSampler(() -> colorTexId, GlSampler.NEAREST, "ColorTex");
 		// Only the sky restore reads these; other modes bind their own color so the paint target is never
 		// sampled while it is being written.
-		builder.addDynamicSampler(() -> mode == 2 ? paintTexture : colorTexId, GlSampler.NEAREST, "PaintTex");
-		builder.addDynamicSampler(() -> mode == 2 ? afterTexture : colorTexId, GlSampler.NEAREST, "AfterTex");
+		builder.addDynamicSampler(() -> mode == 2 ? paintTexture.texture() : colorTexId, GlSampler.NEAREST, "PaintTex");
+		builder.addDynamicSampler(() -> mode == 2 ? afterTexture.texture() : colorTexId, GlSampler.NEAREST, "AfterTex");
 
 		// Swap texture — write-only target for the fullscreen pass
-		swapTexture = GlStateManager._genTexture();
-		IrisRenderSystem.texImage2D(swapTexture, GL30C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA8,
-			width, height, 0, GL30C.GL_RGBA, GL30C.GL_UNSIGNED_BYTE, null);
+		swapTexture = PostTexture.swap(allocation, "wynncraftSkybox", width, height);
 
 		this.framebuffer = new GlFramebuffer();
-		framebuffer.addColorAttachment(0, swapTexture);
+		framebuffer.addColorAttachment(0, swapTexture.texture());
 		this.program = builder.build();
 	}
 
@@ -987,13 +987,13 @@ public class WynncraftSkyboxRenderer {
 		if (opacity <= 0.001f || skyboxId <= 0 || sceneWidth != width || sceneHeight != height || format.getPixelFormat().isInteger()) {
 			return;
 		}
-		if (paintTexture == 0 || sceneFormat != format) {
+		if (paintTexture == null || sceneFormat != format) {
 			destroySceneTextures();
 			sceneFormat = format;
-			paintTexture = createSceneTexture(format);
-			afterTexture = createSceneTexture(format);
+			paintTexture = PostTexture.scene(allocation, "wynncraftSkyPaint", width, height, format);
+			afterTexture = PostTexture.scene(allocation, "wynncraftSkyAfter", width, height, format);
 			paintFramebuffer = new GlFramebuffer();
-			paintFramebuffer.addColorAttachment(0, paintTexture);
+			paintFramebuffer.addColorAttachment(0, paintTexture.texture());
 			sceneFramebuffer = new GlFramebuffer();
 		}
 		this.paintExponent = paintExponent;
@@ -1009,7 +1009,7 @@ public class WynncraftSkyboxRenderer {
 
 		sceneFramebuffer.addColorAttachment(0, sceneTexId);
 		sceneFramebuffer.bindAsReadBuffer();
-		IrisRenderSystem.copyTexSubImage2D(afterTexture, GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+		IrisRenderSystem.copyTexSubImage2D(afterTexture.texture(), GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
 	}
 
 	/**
@@ -1088,25 +1088,16 @@ public class WynncraftSkyboxRenderer {
 			0, 0, 0, 0, 0, width, height);
 	}
 
-	private int createSceneTexture(InternalTextureFormat format) {
-		int texture = GlStateManager._genTexture();
-		IrisRenderSystem.texImage2D(texture, GL11C.GL_TEXTURE_2D, 0, format.getGlFormat(), width, height, 0,
-			format.getPixelFormat().getGlFormat(), GL11C.GL_UNSIGNED_BYTE, null);
-		IrisRenderSystem.texParameteri(texture, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
-		IrisRenderSystem.texParameteri(texture, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
-		return texture;
-	}
-
 	private void destroySceneTextures() {
-		if (paintTexture == 0) return;
+		if (paintTexture == null) return;
 		paintFramebuffer.destroy();
 		paintFramebuffer = null;
 		sceneFramebuffer.destroy();
 		sceneFramebuffer = null;
-		GlStateManager._deleteTexture(paintTexture);
-		GlStateManager._deleteTexture(afterTexture);
-		paintTexture = 0;
-		afterTexture = 0;
+		paintTexture.close();
+		afterTexture.close();
+		paintTexture = null;
+		afterTexture = null;
 		painted = false;
 		captured = false;
 	}
@@ -1120,9 +1111,9 @@ public class WynncraftSkyboxRenderer {
 			framebuffer.destroy();
 			framebuffer = null;
 		}
-		if (swapTexture != 0) {
-			GlStateManager._deleteTexture(swapTexture);
-			swapTexture = 0;
+		if (swapTexture != null) {
+			swapTexture.close();
+			swapTexture = null;
 		}
 		destroySceneTextures();
 	}

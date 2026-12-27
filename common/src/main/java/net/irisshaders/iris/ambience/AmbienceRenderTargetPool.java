@@ -1,6 +1,9 @@
 package net.irisshaders.iris.ambience;
 
+import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.irisshaders.iris.gl.IrisRenderSystem;
+import org.lwjgl.opengl.GL11C;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.TextureFormat;
 import net.irisshaders.iris.gl.image.GlImage;
@@ -20,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class AmbienceRenderTargetPool {
+	private final Map<PostKey, Entry<Integer>> postTextures = new HashMap<>();
 	private final Map<ColorTargetKey, Entry<RenderTarget>> mainColorTargets = new HashMap<>();
 	private final Map<DepthCopiesKey, Entry<DepthCopies>> mainDepthCopies = new HashMap<>();
 	private final Map<ShadowDepthKey, Entry<DepthCopies>> shadowDepthCopies = new HashMap<>();
@@ -193,6 +197,7 @@ public final class AmbienceRenderTargetPool {
 
 		mainColorTargets.values().forEach(Entry::destroy);
 		shadowColorTargets.values().forEach(Entry::destroy);
+		postTextures.values().forEach(Entry::destroy);
 		customImages.values().forEach(Entry::destroy);
 		mainDepthCopies.values().forEach(Entry::destroy);
 		shadowDepthCopies.values().forEach(Entry::destroy);
@@ -201,6 +206,7 @@ public final class AmbienceRenderTargetPool {
 		mainDepthCopies.clear();
 		shadowDepthCopies.clear();
 		shadowColorTargets.clear();
+		postTextures.clear();
 		customImages.clear();
 		estimatedBytes = 0;
 		hits = 0;
@@ -210,7 +216,7 @@ public final class AmbienceRenderTargetPool {
 	}
 
 	public int getResourceCount() {
-		return mainColorTargets.size() + mainDepthCopies.size() + shadowDepthCopies.size() + shadowColorTargets.size() + customImages.size();
+		return mainColorTargets.size() + mainDepthCopies.size() + shadowDepthCopies.size() + shadowColorTargets.size() + postTextures.size() + customImages.size();
 	}
 
 	public long getEstimatedBytes() {
@@ -239,6 +245,7 @@ public final class AmbienceRenderTargetPool {
 			summarize(mainDepthCopies.values()),
 			summarize(shadowDepthCopies.values()),
 			summarize(shadowColorTargets.values()),
+			summarize(postTextures.values()),
 			summarize(customImages.values())
 		);
 	}
@@ -360,6 +367,7 @@ public final class AmbienceRenderTargetPool {
 		MAIN_DEPTH,
 		SHADOW_DEPTH,
 		SHADOW_COLOR,
+		POST_TEXTURE,
 		CUSTOM_IMAGE
 	}
 
@@ -372,6 +380,8 @@ public final class AmbienceRenderTargetPool {
 		private long shadowDepthBytes;
 		private int shadowColorCount;
 		private long shadowColorBytes;
+		private int postTextureCount;
+		private long postTextureBytes;
 		private int customImageCount;
 		private long customImageBytes;
 
@@ -393,6 +403,10 @@ public final class AmbienceRenderTargetPool {
 					shadowColorCount++;
 					shadowColorBytes += entry.bytes;
 				}
+				case POST_TEXTURE -> {
+					postTextureCount++;
+					postTextureBytes += entry.bytes;
+				}
 				case CUSTOM_IMAGE -> {
 					customImageCount++;
 					customImageBytes += entry.bytes;
@@ -406,6 +420,7 @@ public final class AmbienceRenderTargetPool {
 				new ResourceBreakdown(mainDepthCount, mainDepthBytes),
 				new ResourceBreakdown(shadowDepthCount, shadowDepthBytes),
 				new ResourceBreakdown(shadowColorCount, shadowColorBytes),
+				new ResourceBreakdown(postTextureCount, postTextureBytes),
 				new ResourceBreakdown(customImageCount, customImageBytes)
 			);
 		}
@@ -418,6 +433,23 @@ public final class AmbienceRenderTargetPool {
 
 		private Allocation(String profileKey) {
 			this.profileKey = profileKey == null || profileKey.isBlank() ? "unknown" : profileKey;
+		}
+
+		// Profiles render one at a time. A pass overwrites its output before it is read in that frame.
+		private PostTexture acquirePostTexture(PostKey key) {
+			requireOpen();
+			Entry<Integer> entry = postTextures.get(key);
+			if (entry == null) {
+				misses++;
+				var texture = key.create();
+				long bytes = (long) key.width * key.height * bytesPerPixel(key.format);
+				entry = new Entry<>(ResourceType.POST_TEXTURE, texture, bytes, () -> GlStateManager._deleteTexture(texture), () -> postTextures.remove(key));
+				postTextures.put(key, entry);
+				estimatedBytes += bytes;
+			} else {
+				hits++;
+			}
+			return new PostTexture(entry.value, retain(entry));
 		}
 
 		private ResourceRef retain(Entry<?> entry) {
@@ -546,12 +578,13 @@ public final class AmbienceRenderTargetPool {
 
 	public record PoolBreakdown(ResourceBreakdown mainColor, ResourceBreakdown mainDepth,
 								ResourceBreakdown shadowDepth, ResourceBreakdown shadowColor,
-								ResourceBreakdown customImages) {
+								ResourceBreakdown postTextures, ResourceBreakdown customImages) {
 		public String compact() {
 			return "mainColor=" + mainColor.compact()
 				+ "|mainDepth=" + mainDepth.compact()
 				+ "|shadowDepth=" + shadowDepth.compact()
 				+ "|shadowColor=" + shadowColor.compact()
+				+ "|postTextures=" + postTextures.compact()
 				+ "|customImages=" + customImages.compact();
 		}
 	}
@@ -564,6 +597,39 @@ public final class AmbienceRenderTargetPool {
 		private void destroy() {
 			first.close();
 			second.close();
+		}
+	}
+
+	private record PostKey(String pass, int width, int height, InternalTextureFormat format, boolean sampled) {
+		private int create() {
+			int texture = GlStateManager._genTexture();
+			IrisRenderSystem.texImage2D(texture, GL11C.GL_TEXTURE_2D, 0, format.getGlFormat(), width, height, 0,
+				format.getPixelFormat().getGlFormat(), GL11C.GL_UNSIGNED_BYTE, null);
+			if (sampled) {
+				IrisRenderSystem.texParameteri(texture, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
+				IrisRenderSystem.texParameteri(texture, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
+			}
+			return texture;
+		}
+	}
+
+	public record PostTexture(int texture, ResourceRef ref) implements AutoCloseable {
+		public static PostTexture swap(Allocation owner, String pass, int width, int height) {
+			return acquire(owner, new PostKey(pass, width, height, InternalTextureFormat.RGBA8, false));
+		}
+
+		public static PostTexture scene(Allocation owner, String pass, int width, int height, InternalTextureFormat format) {
+			return acquire(owner, new PostKey(pass, width, height, format, true));
+		}
+
+		private static PostTexture acquire(Allocation owner, PostKey key) {
+			return owner == null ? new PostTexture(key.create(), null) : owner.acquirePostTexture(key);
+		}
+
+		@Override
+		public void close() {
+			if (ref == null) GlStateManager._deleteTexture(texture);
+			else ref.close();
 		}
 	}
 

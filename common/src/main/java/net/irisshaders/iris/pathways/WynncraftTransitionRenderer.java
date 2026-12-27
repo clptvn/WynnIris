@@ -1,8 +1,9 @@
 package net.irisshaders.iris.pathways;
 
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.Allocation;
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.PostTexture;
 import com.google.common.collect.ImmutableSet;
 import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -14,7 +15,6 @@ import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
 import net.irisshaders.iris.mixinterface.CustomPass;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL30C;
 
 import java.util.OptionalInt;
 
@@ -104,7 +104,8 @@ public class WynncraftTransitionRenderer {
 		""";
 
 	private Program program;
-	private int swapTexture;
+	private final Allocation allocation;
+	private PostTexture swapTexture;
 	private net.irisshaders.iris.gl.framebuffer.GlFramebuffer framebuffer;
 	private int width, height;
 
@@ -115,7 +116,8 @@ public class WynncraftTransitionRenderer {
 	private float transProgress;
 	private float transColorR, transColorG, transColorB;
 
-	public WynncraftTransitionRenderer(int width, int height) {
+	public WynncraftTransitionRenderer(int width, int height, Allocation allocation) {
+		this.allocation = allocation;
 		rebuild(width, height);
 	}
 
@@ -144,12 +146,10 @@ public class WynncraftTransitionRenderer {
 
 		builder.addDynamicSampler(() -> colorTexId, GlSampler.NEAREST, "ColorTex");
 
-		swapTexture = GlStateManager._genTexture();
-		IrisRenderSystem.texImage2D(swapTexture, GL30C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA8,
-			width, height, 0, GL30C.GL_RGBA, GL30C.GL_UNSIGNED_BYTE, null);
+		swapTexture = PostTexture.swap(allocation, "wynncraftTransition", width, height);
 
 		this.framebuffer = new net.irisshaders.iris.gl.framebuffer.GlFramebuffer();
-		framebuffer.addColorAttachment(0, swapTexture);
+		framebuffer.addColorAttachment(0, swapTexture.texture());
 		this.program = builder.build();
 	}
 
@@ -196,6 +196,6 @@ public class WynncraftTransitionRenderer {
 	public void destroy() {
 		if (program != null) { program.destroy(); program = null; }
 		if (framebuffer != null) { framebuffer.destroy(); framebuffer = null; }
-		if (swapTexture != 0) { GlStateManager._deleteTexture(swapTexture); swapTexture = 0; }
+		if (swapTexture != null) { swapTexture.close(); swapTexture = null; }
 	}
 }

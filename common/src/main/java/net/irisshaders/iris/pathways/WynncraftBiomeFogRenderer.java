@@ -1,8 +1,9 @@
 package net.irisshaders.iris.pathways;
 
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.Allocation;
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.PostTexture;
 import com.google.common.collect.ImmutableSet;
 import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -20,7 +21,6 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL30C;
 
 import java.util.OptionalInt;
 
@@ -141,7 +141,8 @@ public class WynncraftBiomeFogRenderer {
 	private int height;
 	private Program program;
 	private GlFramebuffer framebuffer;
-	private int swapTexture;
+	private final Allocation allocation;
+	private PostTexture swapTexture;
 
 	// Mutable state set before each render
 	private int depthTexId;
@@ -153,7 +154,8 @@ public class WynncraftBiomeFogRenderer {
 	private float fogDensity;
 	private float sunTintReductionStrength;
 
-	public WynncraftBiomeFogRenderer(int width, int height) {
+	public WynncraftBiomeFogRenderer(int width, int height, Allocation allocation) {
+		this.allocation = allocation;
 		rebuild(width, height);
 	}
 
@@ -163,8 +165,8 @@ public class WynncraftBiomeFogRenderer {
 			program = null;
 			framebuffer.destroy();
 			framebuffer = null;
-			GlStateManager._deleteTexture(swapTexture);
-			swapTexture = 0;
+			swapTexture.close();
+			swapTexture = null;
 		}
 
 		this.width = width;
@@ -199,12 +201,10 @@ public class WynncraftBiomeFogRenderer {
 		builder.addDynamicSampler(() -> depthTexNoTranslucentsId, GlSampler.NEAREST, "DepthTexNoTranslucents");
 		builder.addDynamicSampler(() -> colorTexId, GlSampler.NEAREST, "ColorTex");
 
-		swapTexture = GlStateManager._genTexture();
-		IrisRenderSystem.texImage2D(swapTexture, GL30C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA8,
-			width, height, 0, GL30C.GL_RGBA, GL30C.GL_UNSIGNED_BYTE, null);
+		swapTexture = PostTexture.swap(allocation, "wynncraftBiomeFog", width, height);
 
 		this.framebuffer = new GlFramebuffer();
-		framebuffer.addColorAttachment(0, swapTexture);
+		framebuffer.addColorAttachment(0, swapTexture.texture());
 		this.program = builder.build();
 	}
 
@@ -255,9 +255,9 @@ public class WynncraftBiomeFogRenderer {
 			framebuffer.destroy();
 			framebuffer = null;
 		}
-		if (swapTexture != 0) {
-			GlStateManager._deleteTexture(swapTexture);
-			swapTexture = 0;
+		if (swapTexture != null) {
+			swapTexture.close();
+			swapTexture = null;
 		}
 	}
 }

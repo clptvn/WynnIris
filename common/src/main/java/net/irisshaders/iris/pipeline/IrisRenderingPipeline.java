@@ -403,10 +403,10 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			.collect(ImmutableList.toImmutableList());
 
 		// Post-process biome fog (mushroom_fields close fog for Mist Woods).
-		wynncraftBiomeFogRenderer = new WynncraftBiomeFogRenderer(main.width, main.height);
+		wynncraftBiomeFogRenderer = new WynncraftBiomeFogRenderer(main.width, main.height, ambiencePoolAllocation);
 		// Post-process skybox (primary only — cutouts render in-shader via EntityPatcher).
-		wynncraftSkyboxRenderer = new WynncraftSkyboxRenderer(main.width, main.height);
-		wynncraftTransitionRenderer = new WynncraftTransitionRenderer(main.width, main.height);
+		wynncraftSkyboxRenderer = new WynncraftSkyboxRenderer(main.width, main.height, ambiencePoolAllocation);
+		wynncraftTransitionRenderer = new WynncraftTransitionRenderer(main.width, main.height, ambiencePoolAllocation);
 
 		if (programSet.getPackDirectives().getParticleRenderingSettings() != ParticleRenderingSettings.UNSET) {
 			this.particleRenderingSettings = programSet.getPackDirectives().getParticleRenderingSettings();
