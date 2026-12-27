@@ -32,6 +32,7 @@ public class RenderTargets {
 	private final PackDirectives packDirectives;
 	private GpuTexture noTranslucents;
 	private GpuTexture noHand;
+	private boolean handDepthUsed;
 	private GpuTexture currentDepthTexture;
 	private DepthBufferFormat currentDepthFormat;
 	private int cachedWidth;
@@ -305,6 +306,15 @@ public class RenderTargets {
 		}
 
 		return noTranslucents;
+	}
+
+	// Every pass registers against this target set. A single depthtex2 reader needs the snapshot every frame.
+	public void requireHandDepth() {
+		handDepthUsed = true;
+	}
+
+	public boolean usesHandDepth() {
+		return handDepthUsed;
 	}
 
 	public GpuTexture getDepthTextureNoHand() {

@@ -221,6 +221,14 @@ public class IrisSamplers {
 		}
 	}
 
+	private static void addHandDepthSampler(SamplerHolder samplers, RenderTargets renderTargets) {
+		if (samplers.addTextureSampler(
+			new SamplerHolder.TextureBinding("depthtex2", () -> renderTargets.getDepthTextureView(2), () -> GlSampler.NEAREST), false,
+			"depthtex2")) {
+			renderTargets.requireHandDepth();
+		}
+	}
+
 	public static void addWorldDepthSamplers(SamplerHolder samplers, RenderTargets renderTargets) {
 		samplers.addTextureSampler(
 			new SamplerHolder.TextureBinding("depthtex0", () -> renderTargets.getDepthTextureView(0), () -> GlSampler.NEAREST), false,
@@ -228,9 +236,7 @@ public class IrisSamplers {
 		samplers.addTextureSampler(
 			new SamplerHolder.TextureBinding("depthtex1", () -> renderTargets.getDepthTextureView(1), () -> GlSampler.NEAREST), false,
 			"depthtex1");
-		samplers.addTextureSampler(
-			new SamplerHolder.TextureBinding("depthtex2", () -> renderTargets.getDepthTextureView(2), () -> GlSampler.NEAREST), false,
-			"depthtex2");
+		addHandDepthSampler(samplers, renderTargets);
 	}
 
 	public static void addCompositeSamplers(SamplerHolder samplers, RenderTargets renderTargets) {
@@ -240,9 +246,7 @@ public class IrisSamplers {
 		samplers.addTextureSampler(
 			new SamplerHolder.TextureBinding("depthtex1", () -> renderTargets.getDepthTextureView(1), () -> GlSampler.NEAREST), false,
 			"depthtex1");
-		samplers.addTextureSampler(
-			new SamplerHolder.TextureBinding("depthtex2", () -> renderTargets.getDepthTextureView(2), () -> GlSampler.NEAREST), false,
-			"depthtex2");
+		addHandDepthSampler(samplers, renderTargets);
 	}
 
 	public static void addCustomTextures(SamplerHolder samplers, Object2ObjectMap<String, TextureAccess> irisCustomTextures) {

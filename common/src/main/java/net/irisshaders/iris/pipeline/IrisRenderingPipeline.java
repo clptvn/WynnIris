@@ -1441,7 +1441,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	public void beginHand() {
 		centerDepthSampler.sampleCenterDepth();
 
-		renderTargets.copyPreHandDepth();
+		if (renderTargets.usesHandDepth()) renderTargets.copyPreHandDepth();
 	}
 
 	@Override
