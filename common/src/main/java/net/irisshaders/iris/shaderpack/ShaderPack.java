@@ -68,10 +68,15 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public class ShaderPack {
 	private static final Gson GSON = new Gson();
+	private static final Pattern PHOTON_VOXY_BLEND = Pattern.compile(
+		"(\"translucentDrawBuffers\"\\s*:\\s*\\[\\s*13\\s*,\\s*16\\s*\\]\\s*,\\s*"
+			+ "\"blending\"\\s*:\\s*\\{\\s*-1\\s*:\\s*\"off\"\\s*,\\s*0\\s*:\\s*)"
+			+ "\"ONE ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA\"(?=\\s*\\})");
 	public final CustomUniforms.Builder customUniforms;
 	private final ProgramSet base;
 	private final Map<NamespacedId, ProgramSetInterface> overrides;
@@ -318,6 +323,12 @@ public class ShaderPack {
 			// though there exist many more (such as relocating all #extension directives and similar things)
 			String source = builder.toString();
 			source = JcppProcessor.glslPreprocessSource(source, finalEnvironmentDefines1);
+
+			// Photon composites LOD water before colortex13. Keep only the nearest Voxy surface in
+			// that layer, matching its depth and colortex16, so submerged glass cannot blend on top.
+			if (photonBased && pathString.endsWith("/voxy.json")) {
+				source = PHOTON_VOXY_BLEND.matcher(source).replaceFirst("$1\"off\"");
+			}
 
 			return source;
 		};
