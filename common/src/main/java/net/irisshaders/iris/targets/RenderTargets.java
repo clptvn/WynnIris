@@ -31,6 +31,7 @@ public class RenderTargets {
 	private final AmbienceRenderTargetPool.ResourceRef[] targetRefs;
 	private GpuTexture noTranslucents;
 	private GpuTexture noHand;
+	private boolean handDepthUsed;
 	private AmbienceRenderTargetPool.ResourceRef depthCopiesRef;
 	private final GlFramebuffer depthSourceFb;
 	private final GlFramebuffer noTranslucentsDestFb;
@@ -265,6 +266,15 @@ public class RenderTargets {
 		}
 
 		return noTranslucents;
+	}
+
+	// Every pass registers against this target set. A single depthtex2 reader needs the snapshot every frame.
+	public void requireHandDepth() {
+		handDepthUsed = true;
+	}
+
+	public boolean usesHandDepth() {
+		return handDepthUsed;
 	}
 
 	public GpuTexture getDepthTextureNoHand() {

@@ -219,12 +219,18 @@ public class IrisSamplers {
 		}
 	}
 
+	private static void addHandDepthSampler(SamplerHolder samplers, RenderTargets renderTargets) {
+		if (samplers.addDynamicSampler(() -> renderTargets.getDepthTextureNoHand().iris$getGlId(),
+			GlSampler.NEAREST, "depthtex2")) {
+			renderTargets.requireHandDepth();
+		}
+	}
+
 	public static void addWorldDepthSamplers(SamplerHolder samplers, RenderTargets renderTargets) {
 		samplers.addDynamicSampler(() -> renderTargets.getDepthTexture().iris$getGlId(), GlSampler.NEAREST, "depthtex0");
 		// TODO: Should depthtex2 be made available to gbuffer / shadow programs?
 		samplers.addDynamicSampler(() -> renderTargets.getDepthTextureNoTranslucents().iris$getGlId(), GlSampler.NEAREST, "depthtex1");
-		samplers.addDynamicSampler(() -> renderTargets.getDepthTextureNoHand().iris$getGlId(),
-			GlSampler.NEAREST, "depthtex2");
+		addHandDepthSampler(samplers, renderTargets);
 	}
 
 	public static void addCompositeSamplers(SamplerHolder samplers, RenderTargets renderTargets) {
@@ -232,8 +238,7 @@ public class IrisSamplers {
 			GlSampler.NEAREST, "gdepthtex", "depthtex0");
 		samplers.addDynamicSampler(() -> renderTargets.getDepthTextureNoTranslucents().iris$getGlId(),
 		GlSampler.NEAREST, 	"depthtex1");
-		samplers.addDynamicSampler(() -> renderTargets.getDepthTextureNoHand().iris$getGlId(),
-			GlSampler.NEAREST, "depthtex2");
+		addHandDepthSampler(samplers, renderTargets);
 	}
 
 	public static void addCustomTextures(SamplerHolder samplers, Object2ObjectMap<String, TextureAccess> irisCustomTextures) {

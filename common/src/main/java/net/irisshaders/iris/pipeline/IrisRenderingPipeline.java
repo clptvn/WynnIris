@@ -1520,7 +1520,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 		// We need to copy the current depth texture so that depthtex2 can contain the depth values for
 		// all non-translucent content excluding the hand, as required.
-		renderTargets.copyPreHandDepth();
+		if (renderTargets.usesHandDepth()) renderTargets.copyPreHandDepth();
 	}
 
 	@Override
