@@ -2183,7 +2183,7 @@ public class EntityPatcher {
 		// Shadow-pass variants (SHADOW_TEXT_BG) often have vec3 outputs that
 		// resolveFragOutput rejects, which would leave an orphan vertex varying —
 		// and clamping shadow color alpha is pointless anyway.
-		if (parameters.programId.getGroup() == ProgramGroup.Shadow) {
+		if (parameters.programId != null && parameters.programId.getGroup() == ProgramGroup.Shadow) {
 			return;
 		}
 

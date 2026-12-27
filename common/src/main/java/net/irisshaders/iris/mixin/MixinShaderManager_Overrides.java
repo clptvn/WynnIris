@@ -56,10 +56,17 @@ public abstract class MixinShaderManager_Overrides {
 		}
 	}
 
+	// Mods that draw inside the world pass with shaders of their own and hook Iris themselves. Their pipelines must be
+	// left alone, as official Iris leaves them: SeedGen Vulkanite's merge pass was handed sky_basic here and the game
+	// crashed on that program's missing uniform block.
+	@Unique
+	private static final Set<String> iris$selfShadedNamespaces = Set.of("sgvulkanite");
+
 	// Mod pipelines with no Iris mapping get the closest pack program for the current render phase.
 	@Unique
 	private static ShaderKey iris$autoDetectAndCache(IrisRenderingPipeline pipeline, RenderPipeline renderPipeline) {
-		if (renderPipeline.getLocation().getNamespace().equals("minecraft")) {
+		String namespace = renderPipeline.getLocation().getNamespace();
+		if (namespace.equals("minecraft") || iris$selfShadedNamespaces.contains(namespace)) {
 			return null;
 		}
 

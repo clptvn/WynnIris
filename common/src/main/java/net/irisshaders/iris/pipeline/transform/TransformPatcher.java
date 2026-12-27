@@ -359,12 +359,21 @@ public class TransformPatcher {
 		return depthTransformer.transform(input);
 	}
 
-	public static Map<PatchShaderType, String> patchVanilla(
-		String name, ProgramId programId, String vertex, String geometry, String tessControl, String tessEval, String fragment,
-		AlphaTest alpha, boolean isLines, boolean isClouds,
-		boolean hasChunkOffset,
-		ShaderAttributeInputs inputs,
-		Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, Set<String> textureOverrides) {
+	// WynnIris: the program the next patchVanilla call is for. It travels on the side so that patchVanilla, and the
+	// calls to it, keep Iris's own signature: other mods hook those calls by descriptor, and an extra argument here
+	// made SeedGen Vulkanite's hook miss, which took the whole shader pipeline down with it.
+	private static final ThreadLocal<ProgramId> wynncraftNextProgram = new ThreadLocal<>();
+
+	public static void wynncraftNextProgram(ProgramId programId) {
+		wynncraftNextProgram.set(programId);
+	}
+
+	public static Map<PatchShaderType, String> patchVanilla(String name, String vertex, String geometry, String tessControl,
+		String tessEval, String fragment, AlphaTest alpha, boolean isLines, boolean isClouds, boolean hasChunkOffset,
+		ShaderAttributeInputs inputs, Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap,
+		Set<String> textureOverrides) {
+		ProgramId programId = wynncraftNextProgram.get();
+		wynncraftNextProgram.remove();
 		return transform(name, vertex, geometry, tessControl, tessEval, fragment,
 			new VanillaParameters(Patch.VANILLA, textureMap, textureOverrides, programId, alpha, isLines, isClouds, hasChunkOffset, inputs, geometry != null, tessControl != null || tessEval != null));
 	}

@@ -47,7 +47,8 @@ public class ShaderCreator {
 				source.getTessEvalSource().orElse(null), source.getFragmentSource().orElseThrow(RuntimeException::new), alpha,
 				pipeline.getTextureMap(), pipeline.getTextureOverrides(TextureStage.GBUFFERS_AND_SHADOW), false, shaderKey == ShaderKey.SODIUM_TERRAIN_TRANSLUCENT);
 		} else {
-			transformed = TransformPatcher.patchVanilla(name, programId, source.getVertexSource().orElseThrow(RuntimeException::new),
+			TransformPatcher.wynncraftNextProgram(programId);
+			transformed = TransformPatcher.patchVanilla(name, source.getVertexSource().orElseThrow(RuntimeException::new),
 				source.getGeometrySource().orElse(null), source.getTessControlSource().orElse(null),
 				source.getTessEvalSource().orElse(null), source.getFragmentSource().orElseThrow(RuntimeException::new), alpha, isLines,
 				shaderKey == ShaderKey.CLOUDS, true, inputs, pipeline.getTextureMap(),
@@ -143,7 +144,8 @@ public class ShaderCreator {
 				source.getTessEvalSource().orElse(null), source.getFragmentSource().orElseThrow(RuntimeException::new), alpha,
 				pipeline.getTextureMap(), pipeline.getTextureOverrides(TextureStage.GBUFFERS_AND_SHADOW), true, false);
 		} else {
-			transformed = TransformPatcher.patchVanilla(name, programId, source.getVertexSource().orElseThrow(RuntimeException::new),
+			TransformPatcher.wynncraftNextProgram(programId);
+			transformed = TransformPatcher.patchVanilla(name, source.getVertexSource().orElseThrow(RuntimeException::new),
 				source.getGeometrySource().orElse(null), source.getTessControlSource().orElse(null),
 				source.getTessEvalSource().orElse(null), source.getFragmentSource().orElseThrow(RuntimeException::new), alpha, isLines,
 				shaderKey == ShaderKey.CLOUDS, true, inputs, pipeline.getTextureMap(),
