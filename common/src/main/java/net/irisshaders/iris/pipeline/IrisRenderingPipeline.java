@@ -455,7 +455,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 			this.customTextureManager = new CustomTextureManager(programSet.getPackDirectives(),
 				programSet.getPack().getCustomTextureDataMap(), programSet.getPack().getIrisCustomTextureDataMap(),
-				programSet.getPack().getCustomNoiseTexture());
+				programSet.getPack().getCustomNoiseTexture(), ambiencePoolAllocation);
 			cleanup.add(this.customTextureManager::destroy);
 			this.whitePixel = new NativeImageBackedSingleColorTexture(255, 255, 255, 255);
 			cleanup.add(this.whitePixel::close);

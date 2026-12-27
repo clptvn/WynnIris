@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.Allocation;
 import net.irisshaders.iris.gl.texture.TextureAccess;
 import net.irisshaders.iris.gl.texture.TextureType;
 import net.irisshaders.iris.gl.texture.TextureWrapper;
@@ -33,6 +34,7 @@ public class CustomTextureManager {
 	private final EnumMap<TextureStage, Object2ObjectMap<String, TextureAccess>> customTextureIdMap = new EnumMap<>(TextureStage.class);
 	private final Object2ObjectMap<String, TextureAccess> irisCustomTextures = new Object2ObjectOpenHashMap<>();
 	private final TextureAccess noise;
+	private final Allocation allocation;
 
 	private final List<NativeImageBackedTexture> ownedTextures = new ArrayList<>();
 	private final List<RawTexture> ownedRawTextures = new ArrayList<>();
@@ -40,12 +42,19 @@ public class CustomTextureManager {
 	public CustomTextureManager(PackDirectives packDirectives,
 		EnumMap<TextureStage, Object2ObjectMap<String, CustomTextureData>> customTextureDataMap,
 		Object2ObjectMap<String, CustomTextureData> irisCustomTextureDataMap, CustomTextureData customNoiseTextureData) {
+		this(packDirectives, customTextureDataMap, irisCustomTextureDataMap, customNoiseTextureData, null);
+	}
+
+	public CustomTextureManager(PackDirectives packDirectives,
+		EnumMap<TextureStage, Object2ObjectMap<String, CustomTextureData>> customTextureDataMap,
+		Object2ObjectMap<String, CustomTextureData> irisCustomTextureDataMap, CustomTextureData customNoiseTextureData, Allocation allocation) {
+		this.allocation = allocation;
 		try {
 			customTextureDataMap.forEach((textureStage, customTextureStageDataMap) -> {
 				Object2ObjectMap<String, TextureAccess> customTextureIds = new Object2ObjectOpenHashMap<>();
 				customTextureStageDataMap.forEach((samplerName, textureData) -> {
 					try {
-						customTextureIds.put(samplerName, this.createCustomTexture(textureData));
+						customTextureIds.put(samplerName, this.createCustomTexture(textureStage, samplerName, textureData));
 					} catch (IOException | IdentifierException e) {
 						Iris.logger.error(
 							"Unable to parse the image data for the custom texture on stage " + textureStage + ", sampler " + samplerName,
@@ -58,7 +67,7 @@ public class CustomTextureManager {
 
 			irisCustomTextureDataMap.forEach((name, texture) -> {
 				try {
-					this.irisCustomTextures.put(name, this.createCustomTexture(texture));
+					this.irisCustomTextures.put(name, this.createCustomTexture(null, name, texture));
 				} catch (IOException e) {
 					Iris.logger.error("Unable to parse the image data for the custom texture on sampler " + name, e);
 				}
@@ -73,7 +82,7 @@ public class CustomTextureManager {
 				this.noise = texture;
 			} else {
 				try {
-					this.noise = this.createCustomTexture(customNoiseTextureData);
+					this.noise = this.createCustomTexture(null, null, customNoiseTextureData);
 				} catch (IOException e) {
 					throw new RuntimeException(e);
 				}
@@ -89,10 +98,17 @@ public class CustomTextureManager {
 		}
 	}
 
-	private TextureAccess createCustomTexture(CustomTextureData textureData) throws IOException, IdentifierException {
+	private TextureAccess createCustomTexture(TextureStage stage, String sampler, CustomTextureData data) throws IOException, IdentifierException {
+		if (allocation != null && (data instanceof CustomTextureData.PngData || data instanceof CustomTextureData.RawData)) {
+			return allocation.acquirePackTexture(stage, sampler, data, () -> loadTexture(data));
+		}
+		return loadTexture(data);
+	}
+
+	private TextureAccess loadTexture(CustomTextureData textureData) throws IOException, IdentifierException {
 		if (textureData instanceof CustomTextureData.PngData) {
 			NativeImageBackedCustomTexture texture = new NativeImageBackedCustomTexture((CustomTextureData.PngData) textureData);
-			ownedTextures.add(texture);
+			if (allocation == null) ownedTextures.add(texture);
 
 			return texture;
 		} else if (textureData instanceof CustomTextureData.LightmapMarker) {
@@ -101,28 +117,28 @@ public class CustomTextureManager {
 		} else if (textureData instanceof CustomTextureData.RawData1D rawData1D) {
 			RawTexture texture = new RawTexture(TextureType.TEXTURE_1D, rawData1D.getSizeX(), 0, 0, rawData1D.getInternalFormat(),
 				rawData1D.getPixelFormat(), rawData1D.getPixelType(), rawData1D.getContent(), rawData1D.getFilteringData());
-			ownedRawTextures.add(texture);
+			if (allocation == null) ownedRawTextures.add(texture);
 
 			return texture;
 		} else if (textureData instanceof CustomTextureData.RawDataRect rawDataRect) {
 			RawTexture texture = new RawTexture(TextureType.TEXTURE_RECTANGLE, rawDataRect.getSizeX(), rawDataRect.getSizeY(), 0,
 				rawDataRect.getInternalFormat(), rawDataRect.getPixelFormat(), rawDataRect.getPixelType(), rawDataRect.getContent(),
 				rawDataRect.getFilteringData());
-			ownedRawTextures.add(texture);
+			if (allocation == null) ownedRawTextures.add(texture);
 
 			return texture;
 		} else if (textureData instanceof CustomTextureData.RawData2D rawData2D) {
 			RawTexture texture = new RawTexture(TextureType.TEXTURE_2D, rawData2D.getSizeX(), rawData2D.getSizeY(), 0,
 				rawData2D.getInternalFormat(), rawData2D.getPixelFormat(), rawData2D.getPixelType(), rawData2D.getContent(),
 				rawData2D.getFilteringData());
-			ownedRawTextures.add(texture);
+			if (allocation == null) ownedRawTextures.add(texture);
 
 			return texture;
 		} else if (textureData instanceof CustomTextureData.RawData3D rawData3D) {
 			RawTexture texture = new RawTexture(TextureType.TEXTURE_3D, rawData3D.getSizeX(), rawData3D.getSizeY(), rawData3D.getSizeZ(),
 				rawData3D.getInternalFormat(), rawData3D.getPixelFormat(), rawData3D.getPixelType(), rawData3D.getContent(),
 				rawData3D.getFilteringData());
-			ownedRawTextures.add(texture);
+			if (allocation == null) ownedRawTextures.add(texture);
 
 			return texture;
 		} else if (textureData instanceof CustomTextureData.ResourceData resourceData) {
