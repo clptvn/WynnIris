@@ -38,3 +38,4 @@ extend-enum com/mojang/renderpearl/api/GpuFormat IRIS_RGB565_UNORM
 extend-enum com/mojang/renderpearl/api/GpuFormat IRIS_RGB5A1_UNORM
 extend-enum com/mojang/renderpearl/api/GpuFormat IRIS_RGBA4_UNORM
 extend-enum com/mojang/renderpearl/api/GpuFormat IRIS_RGB9E5_FLOAT
+accessible field net/minecraft/client/gui/GuiGraphicsExtractor guiRenderState Lnet/minecraft/client/renderer/state/gui/GuiRenderState;

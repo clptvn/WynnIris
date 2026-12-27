@@ -10,6 +10,7 @@ import net.irisshaders.iris.samplers.PackSamplers;
 import net.irisshaders.iris.uniforms.buffer.FrameUniforms;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 
 import java.util.List;
 import java.util.Map;
@@ -224,8 +225,16 @@ public class WynncraftSkyboxRenderer {
 		uniform int SkyboxId;
 		uniform bool HasDH;
 		uniform bool HasVoxy;
-		// Mode: 0 = sky paint (pre-translucent), 1 = scene effects (end of frame)
+		// Mode: 0 = sky paint (pre-translucent), 1 = scene effects (end of frame), 2 = sky restore, 3 = solid fill
 		uniform int Mode;
+		// The sky paint writes colour ^ PaintExponent. The pack tonemaps whatever is painted into its scene colour,
+		// and packs that work in linear light (Photon, Mellow) show a colour written as it is several times too
+		// bright. Sky nothing drew over gets the exact colour back afterwards (Mode 2), but the pack's
+		// anti-aliasing has already mixed the bright sky into every block edge: light pixels all through thin
+		// far geometry. 1 for packs that show a painted colour about right.
+		uniform float PaintExponent;
+		// Flashback green screen fill (Mode 3): flat SolidColor over sky pixels, by Opacity.
+		uniform vec3 SolidColor;
 
 		in vec2 uv;
 		out vec4 fragColor;
@@ -398,6 +407,10 @@ public class WynncraftSkyboxRenderer {
 
 		// === Skybox effects (ported from Wynncraft skybox.glsl) ===
 
+		// Set while a sky colour is wanted as fog over terrain: thin sky objects (the void's stars and cubes,
+		// lightning bolts) are left out, or they would be drawn across the terrain.
+		bool irisW_fogOnly = false;
+
 		// Case 0 (rainbow — experimental)
 		vec4 skyboxRainbow(float time, vec3 dir) {
 		    float speed = 0.02;
@@ -549,7 +562,7 @@ public class WynncraftSkyboxRenderer {
 		            totalScreenFlash += strikeIntensity * 0.25 * proximity;
 		        }
 		    }
-		    totalLightning = clamp(totalLightning, 0.0, 1.0);
+		    totalLightning = irisW_fogOnly ? 0.0 : clamp(totalLightning, 0.0, 1.0);
 		    totalScreenFlash = clamp(totalScreenFlash, 0.0, 1.0);
 		    vec3 boltColor = mix(vec3(1.0, 0.05, 0.02), vec3(1.0, 0.85, 0.80), totalLightning);
 		    vec3 flashColor = vec3(0.9, 0.08, 0.04) * totalScreenFlash;
@@ -570,6 +583,7 @@ public class WynncraftSkyboxRenderer {
 		    float noise2 = wFbm3(position + noise1 + vec3(5.2, 1.3, 7.7)) / 3.0;
 		    vec3 color = mix(vec3(13.0, 9.0, 28.0) / 255.0, vec3(19.0, 11.0, 38.0) / 255.0, smoothstep(0.35, 0.65, noise2));
 		    color = mix(color, vec3(12.0, 10.0, 34.0) / 255.0, smoothstep(0.4, 0.6, noise1) * 0.6);
+		    if (irisW_fogOnly) return vec4(color, 1.0);
 		    vec3 face = irisW_voidFace(dir, facePixels);
 		    color = irisW_voidStars(color, face.yz, face.x, cycle, facePixels, density);
 		    return vec4(irisW_voidCubes(color, dir, face.yz, face.x, cycle, facePixels), 1.0);
@@ -621,8 +635,8 @@ public class WynncraftSkyboxRenderer {
 		// === Main ===
 		// Two modes, selected by the Mode uniform:
 		//   Mode 0 (sky paint, pre-translucent): paint procedural skybox at sky-depth
-		//     pixels (and neighbor edges). Non-sky pixels passthrough. Translucent
-		//     VFX then blend over the painted skybox like in Wynncraft RP.
+		//     pixels. Non-sky pixels passthrough. Translucent VFX then blend over the
+		//     painted skybox like in Wynncraft RP.
 		//   Mode 1 (scene effects, post-everything): apply atmospheric tint,
 		//     directional fog, and darkening to non-sky pixels. Sky pixels passthrough
 		//     since they've already been painted pre-translucent.
@@ -636,7 +650,7 @@ public class WynncraftSkyboxRenderer {
 
 		void main() {
 		    int skyboxId = SkyboxId;
-		    if (skyboxId <= 0 || Opacity <= 0.001) {
+		    if (Mode != 3 && (skyboxId <= 0 || Opacity <= 0.001)) {
 		        fragColor = texture(ColorTex, uv);
 		        return;
 		    }
@@ -654,6 +668,11 @@ public class WynncraftSkyboxRenderer {
 		    }
 		    if (HasVoxy && isSky) {
 		        isSky = (irisW_depth(VoxyDepthTex, uv) > 0.999999);
+		    }
+
+		    if (Mode == 3) {
+		        fragColor = isSky ? vec4(mix(existing.rgb, SolidColor, Opacity), 1.0) : existing;
+		        return;
 		    }
 
 		    // Reconstruct view-space position and world direction once — needed by both modes.
@@ -704,42 +723,13 @@ public class WynncraftSkyboxRenderer {
 		        // so Wynncraft VFX (rifts, fog, etc.) blend over the painted skybox.
 		        if (isSky) {
 		            vec4 skyColor = computeSkybox(skyboxId, skyTime, worldDir);
+		            skyColor.rgb = pow(skyColor.rgb, vec3(PaintExponent));
 		            fragColor = vec4(mix(existing.rgb, skyColor.rgb, skyColor.a * Opacity), 1.0);
 		            return;
 		        }
-
-		        // Edge dilation — hide shader-pack-sky bleed at block edges. A non-sky
-		        // pixel with any sky neighbor gets partial skybox blend.
-		        vec2 texelSize = 1.0 / vec2(textureSize(DepthTex, 0));
-		        float dL = irisW_depth(DepthTex, uv + vec2(-texelSize.x, 0));
-		        float dR = irisW_depth(DepthTex, uv + vec2( texelSize.x, 0));
-		        float dU = irisW_depth(DepthTex, uv + vec2(0,  texelSize.y));
-		        float dD = irisW_depth(DepthTex, uv + vec2(0, -texelSize.y));
-		        if (HasDH) {
-		            float dhL = irisW_depth(DhDepthTex, uv + vec2(-texelSize.x, 0));
-		            float dhR = irisW_depth(DhDepthTex, uv + vec2( texelSize.x, 0));
-		            float dhU = irisW_depth(DhDepthTex, uv + vec2(0,  texelSize.y));
-		            float dhD = irisW_depth(DhDepthTex, uv + vec2(0, -texelSize.y));
-		            dL = min(dL, dhL); dR = min(dR, dhR);
-		            dU = min(dU, dhU); dD = min(dD, dhD);
-		        }
-		        if (HasVoxy) {
-		            float vxL = irisW_depth(VoxyDepthTex, uv + vec2(-texelSize.x, 0));
-		            float vxR = irisW_depth(VoxyDepthTex, uv + vec2( texelSize.x, 0));
-		            float vxU = irisW_depth(VoxyDepthTex, uv + vec2(0,  texelSize.y));
-		            float vxD = irisW_depth(VoxyDepthTex, uv + vec2(0, -texelSize.y));
-		            dL = min(dL, vxL); dR = min(dR, vxR);
-		            dU = min(dU, vxU); dD = min(dD, vxD);
-		        }
-		        float skyNeighbors = float(dL > 0.999999) + float(dR > 0.999999)
-		                           + float(dU > 0.999999) + float(dD > 0.999999);
-		        if (skyNeighbors > 0.5) {
-		            vec4 skyColor = computeSkybox(skyboxId, skyTime, worldDir);
-		            float edgeBlend = skyNeighbors / 4.0;
-		            fragColor = vec4(mix(existing.rgb, skyColor.rgb, edgeBlend * Opacity), 1.0);
-		        } else {
-		            fragColor = existing;
-		        }
+		        // This runs before the pack's anti-aliasing: no pack sky is left at block edges, and blending sky
+		        // into them here only thins far geometry.
+		        fragColor = existing;
 		        return;
 		    }
 
@@ -774,6 +764,7 @@ public class WynncraftSkyboxRenderer {
 
 		    // Directional fog — distant terrain blends toward the skybox color for that
 		    // direction, making fog feel like it comes from the actual sky.
+		    irisW_fogOnly = true;
 		    vec4 skyColor = computeSkybox(skyboxId, skyTime, worldDir);
 		    float fogFade = smoothstep(32.0, LodFarPlane * 0.5, linearDist);
 		    float fogBlend = fogFade * tintStrength;
@@ -790,8 +781,10 @@ public class WynncraftSkyboxRenderer {
 	private float opacity;
 	private int skyboxId;
 	private boolean hasDH;
-	// 0 = sky paint, 1 = scene effects, 2 = sky restore
+	// 0 = sky paint, 1 = scene effects, 2 = sky restore, 3 = solid fill
 	private int mode;
+	private float paintExponent = 1.0f;
+	private final Vector3f solidColor = new Vector3f();
 	// The scene color once translucents drew, compared with the sky paint to find sky nothing drew over.
 	private GpuTexture afterTranslucents;
 	private GpuTextureView afterTranslucentsView;
@@ -820,7 +813,9 @@ public class WynncraftSkyboxRenderer {
 				.uniform1b(UniformUpdateFrequency.CUSTOM, "HasDH", () -> this.hasDH)
 				// ponytail: Voxy has no 26.4 build, so its depth input is unused; wire it up when Voxy ships.
 				.uniform1b(UniformUpdateFrequency.CUSTOM, "HasVoxy", () -> false)
-				.uniform1i(UniformUpdateFrequency.CUSTOM, "Mode", () -> this.mode));
+				.uniform1i(UniformUpdateFrequency.CUSTOM, "Mode", () -> this.mode)
+				.uniform1f(UniformUpdateFrequency.CUSTOM, "PaintExponent", () -> this.paintExponent)
+				.uniform3f(UniformUpdateFrequency.CUSTOM, "SolidColor", () -> this.solidColor));
 	}
 
 	public void prepare(GpuTextureView sceneColor, GpuTextureView mainColor) {
@@ -831,9 +826,13 @@ public class WynncraftSkyboxRenderer {
 	/**
 	 * Paints the procedural skybox at sky-depth pixels of the pack's scene color, before translucents, so
 	 * Wynncraft VFX (rifts, dust, fog) blend over it instead of being wiped out by a late overwrite.
+	 *
+	 * @param paintExponent what to raise the sky colour to so that this pack shows it as it is (see PaintExponent
+	 *                      in the shader)
 	 */
 	public void renderSkyPaint(GpuTextureView depthTex, GpuTextureView sceneColor, float gameTime, float opacity, int skyboxId,
-							   @Nullable GpuTextureView dhDepthTex) {
+							   @Nullable GpuTextureView dhDepthTex, float paintExponent) {
+		this.paintExponent = paintExponent;
 		this.renderPass(this.paintPass, depthTex, sceneColor, gameTime, opacity, skyboxId, dhDepthTex, 0);
 		this.painted = true;
 	}
@@ -884,9 +883,18 @@ public class WynncraftSkyboxRenderer {
 		this.renderPass(this.effectsPass, depthTex, colorTex, gameTime, opacity, skyboxId, dhDepthTex, 1);
 	}
 
+	/**
+	 * Fills every sky pixel (no vanilla or DH depth) with one flat colour, for Flashback's "Render Sky" off green
+	 * screen. Runs after the pack's final pass so the colour is exact.
+	 */
+	public void renderSolidSky(GpuTextureView depthTex, GpuTextureView colorTex, @Nullable GpuTextureView dhDepthTex, float[] rgb, float opacity) {
+		this.solidColor.set(rgb[0], rgb[1], rgb[2]);
+		this.renderPass(this.effectsPass, depthTex, colorTex, 0.0f, opacity, 0, dhDepthTex, 3);
+	}
+
 	private void renderPass(WynncraftPostPass pass, GpuTextureView depthTex, GpuTextureView colorTex, float gameTime, float opacity,
 							int skyboxId, @Nullable GpuTextureView dhDepthTex, int mode) {
-		if (opacity <= 0.001f || skyboxId <= 0) return;
+		if (opacity <= 0.001f || (mode != 3 && skyboxId <= 0)) return;
 
 		this.gameTime = gameTime;
 		this.opacity = opacity;

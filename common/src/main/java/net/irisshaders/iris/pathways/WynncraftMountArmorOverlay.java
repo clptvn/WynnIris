@@ -9,6 +9,7 @@ import net.irisshaders.iris.gui.option.IrisVideoSettings;
 import net.irisshaders.iris.gui.option.WynncraftDebugLog;
 import net.irisshaders.iris.mixin.EntityRenderDispatcherAccessor;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
+import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.uniforms.SystemTimeUniforms;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.UVPair;
@@ -322,7 +323,7 @@ public final class WynncraftMountArmorOverlay {
 
 	private static void iris$submitQuadGlintOverlay(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int packedLight, int packedOverlay,
 													List<BakedQuad> quads, DynamicGlintLayer glintLayer, ArmorLayer armorLayer, PlayerModelType modelType) {
-		if (glintLayer == null) {
+		if (glintLayer == null || glintLayer.baked) {
 			return;
 		}
 
@@ -372,7 +373,7 @@ public final class WynncraftMountArmorOverlay {
 
 	private static void iris$submitExpandedSkullGlint(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int packedLight,
 													  SkullModelBase modelBase, DynamicGlintLayer glintLayer, float scale) {
-		if (glintLayer == null) {
+		if (glintLayer == null || glintLayer.baked) {
 			return;
 		}
 
@@ -607,10 +608,10 @@ public final class WynncraftMountArmorOverlay {
 			ArmorTextureLayer outerBodyLayer = hasOuterBody ? iris$registerArmorTexture(minecraft, "outer_body", outerBody, chestEffectId, OUTER_OVERLAY_ALPHA) : null;
 			ArmorTextureLayer outerBootsLayer = hasOuterBoots ? iris$registerArmorTexture(minecraft, "outer_boots", outerBoots, feetEffectId, OUTER_OVERLAY_ALPHA) : null;
 			ArmorTextureLayer leggingsLayer = hasLeggings ? iris$registerArmorTexture(minecraft, "leggings", leggings, legsEffectId, LEGGINGS_OVERLAY_ALPHA) : null;
-			DynamicGlintLayer outerHeadGlint = hasOuterHead ? iris$registerGlintTexture(minecraft, "outer_head", outerHead, headEffectId) : null;
-			DynamicGlintLayer outerBodyGlint = hasOuterBody ? iris$registerGlintTexture(minecraft, "outer_body", outerBody, chestEffectId) : null;
-			DynamicGlintLayer outerBootsGlint = hasOuterBoots ? iris$registerGlintTexture(minecraft, "outer_boots", outerBoots, feetEffectId) : null;
-			DynamicGlintLayer leggingsGlint = hasLeggings ? iris$registerGlintTexture(minecraft, "leggings", leggings, legsEffectId) : null;
+			DynamicGlintLayer outerHeadGlint = hasOuterHead ? iris$registerGlintTexture(minecraft, "outer_head", outerHead, headEffectId, outerHeadLayer) : null;
+			DynamicGlintLayer outerBodyGlint = hasOuterBody ? iris$registerGlintTexture(minecraft, "outer_body", outerBody, chestEffectId, outerBodyLayer) : null;
+			DynamicGlintLayer outerBootsGlint = hasOuterBoots ? iris$registerGlintTexture(minecraft, "outer_boots", outerBoots, feetEffectId, outerBootsLayer) : null;
+			DynamicGlintLayer leggingsGlint = hasLeggings ? iris$registerGlintTexture(minecraft, "leggings", leggings, legsEffectId, leggingsLayer) : null;
 			HeadCosmeticLayer headCosmetic = hasHeadCosmeticCandidate ? iris$createHeadCosmeticLayer(minecraft, player, head) : null;
 
 			if (WynncraftDebugLog.shouldLog("mount-armor-overlay-cache")) {
@@ -989,7 +990,7 @@ public final class WynncraftMountArmorOverlay {
 		}
 	}
 
-	private static DynamicGlintLayer iris$registerGlintTexture(Minecraft minecraft, String layer, NativeImage source, int effectId) {
+	private static DynamicGlintLayer iris$registerGlintTexture(Minecraft minecraft, String layer, NativeImage source, int effectId, ArmorTextureLayer armor) {
 		if (!iris$hasAnimatedGlintEffect(effectId)) {
 			return null;
 		}
@@ -999,7 +1000,8 @@ public final class WynncraftMountArmorOverlay {
 		image.fillRect(0, 0, image.getWidth(), image.getHeight(), 0);
 		Identifier id = iris$nextLayerId(layer + "_glint");
 		WynnDynamicTexture texture = WynnDynamicTexture.register(id, () -> "wynn_mount_armor_" + layer + "_glint", image);
-		return new DynamicGlintLayer(id, RenderTypes.entityTranslucent(id), sourceCopy, image, texture, effectId);
+		armor.glint = new DynamicGlintLayer(id, RenderTypes.entityTranslucent(id), sourceCopy, image, texture, effectId);
+		return armor.glint;
 	}
 
 	private static NativeImage iris$copyImage(NativeImage source) {
@@ -1012,7 +1014,43 @@ public final class WynncraftMountArmorOverlay {
 		return copy;
 	}
 
+	/**
+	 * Some packs draw see-through entity layers with blending off (Photon before Minecraft 26.1), so a glint layer
+	 * drawn over the armor replaces it (chroma shows as a flat sheet of colour, the shadow sweep as solid black).
+	 * On such a pack the glint is mixed into the armor's own texture instead, which is the picture blending the
+	 * two layers would give.
+	 */
+	private static void iris$bakeGlint(ArmorTextureLayer layer, DynamicGlintLayer glint) {
+		boolean bake = Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline pipeline
+			&& pipeline.drawsSeeThroughEntitiesSolid();
+		int frame = SystemTimeUniforms.COUNTER.getAsInt();
+		if (bake == glint.baked && (!bake || layer.lastFrame == frame)) {
+			return;
+		}
+
+		// Also runs once with bake off after a switch to another pack, to put the plain armor texture back.
+		layer.lastFrame = frame;
+		glint.baked = bake;
+		float time = iris$effectTime();
+		int width = glint.source.getWidth();
+		int height = glint.source.getHeight();
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				int armor = glint.source.getPixel(x, y);
+				if (bake && (armor >>> 24) != 0) {
+					int overlay = iris$glintOverlayPixel(glint.effectId, x, y, width, height, armor, time);
+					armor = iris$blendRgb(armor, overlay, (overlay >>> 24) / 255.0F);
+				}
+				layer.image.setPixel(x, y, armor);
+			}
+		}
+		layer.texture.upload();
+	}
+
 	private static void iris$updateArmorTextureLayer(ArmorTextureLayer layer) {
+		if (layer.glint != null) {
+			iris$bakeGlint(layer, layer.glint);
+		}
 		if (layer.source == null) {
 			return;
 		}
@@ -1779,6 +1817,7 @@ public final class WynncraftMountArmorOverlay {
 		private final int effectId;
 		private final int color;
 		private int lastFrame = -1;
+		private DynamicGlintLayer glint; // the glint drawn over this layer, if its effect has one
 
 		private ArmorTextureLayer(Identifier id, RenderType renderType, NativeImage image, WynnDynamicTexture texture,
 								  NativeImage source, int effectId, int color) {
@@ -1800,6 +1839,7 @@ public final class WynncraftMountArmorOverlay {
 		private final WynnDynamicTexture texture;
 		private final int effectId;
 		private int lastFrame = -1;
+		private boolean baked; // mixed into the armor's texture this frame instead of drawn as a layer
 
 		private DynamicGlintLayer(Identifier id, RenderType renderType, NativeImage source, NativeImage image, WynnDynamicTexture texture, int effectId) {
 			this.id = id;

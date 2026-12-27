@@ -193,6 +193,8 @@ public abstract class MixinLevelRenderer {
 		ImmediateState.captureItemEntityBatches = true;
 		ImmediateState.capturePhotonTranslucentVfxPipelines = pipeline instanceof IrisRenderingPipeline irisPipeline
 			&& irisPipeline.shouldUseWynncraftFallbackVfxTranslucency();
+		ImmediateState.captureFaintVfxLayers = pipeline instanceof IrisRenderingPipeline irisPipeline
+			&& irisPipeline.shouldUseWynncraftFallbackForFaintVfx();
 
 		this.disableFrustumCulling = pipeline.shouldDisableFrustumCulling();
 

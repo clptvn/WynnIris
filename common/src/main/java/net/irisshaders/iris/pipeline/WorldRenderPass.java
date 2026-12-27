@@ -67,7 +67,10 @@ public class WorldRenderPass extends ForwardingRenderPass {
 		}
 
 		// Compiled overrides may have been selected in a different pass or rendering context.
-		var key = IrisPipelines.getPipeline(this.iris, source, this.phase);
+		var key = this.iris.getWynncraftVfxKey(source);
+		if (key == null) {
+			key = IrisPipelines.getPipeline(this.iris, source, this.phase);
+		}
 		var shader = key == null ? null : this.iris.getShaderMap().getShader(key);
 		if (shader == null) {
 			return null;

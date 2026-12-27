@@ -1,5 +1,6 @@
 package net.irisshaders.iris.opengl;
 
+import net.irisshaders.iris.gl.shader.ShaderCompileException;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.backend.opengl.GlBuffer;
 import com.mojang.renderpearl.backend.opengl.GlSampler;
@@ -86,8 +87,9 @@ public class GlShaderBindings implements AutoCloseable {
 			if (GL20C.glGetProgrami(this.program, GL20C.GL_LINK_STATUS) == 0) {
 				for (var entry : this.shaders.object2IntEntrySet()) {
 					if (GL20C.glGetShaderi(entry.getIntValue(), GL20C.GL_COMPILE_STATUS) == 0) {
-						throw new IllegalStateException("failed to compile " + this.name + entry.getKey().extension + ": "
-							+ IrisRenderSystem.getShaderInfoLog(entry.getIntValue()));
+						String log = IrisRenderSystem.getShaderInfoLog(entry.getIntValue());
+						ShaderCompileException.logFailure(this.name + entry.getKey().extension, log, GL20C.glGetShaderSource(entry.getIntValue()));
+						throw new IllegalStateException("failed to compile " + this.name + entry.getKey().extension + ": " + log);
 					}
 				}
 				throw new IllegalStateException("failed to link " + this.name + ": " + IrisRenderSystem.getProgramInfoLog(this.program));

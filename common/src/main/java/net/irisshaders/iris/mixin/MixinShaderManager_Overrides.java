@@ -40,11 +40,8 @@ public abstract class MixinShaderManager_Overrides {
 			return;
 		}
 
-		ShaderKey key;
-		if (ImmediateState.drawingWynncraftVfx && iris.shouldUseWynncraftFallbackVfxTranslucency()
-			&& ImmediateState.isWynncraftVfxCandidatePipeline(source)) {
-			key = ShaderKey.WYNNCRAFT_VFX_TRANSLUCENT;
-		} else {
+		ShaderKey key = iris.getWynncraftVfxKey(source);
+		if (key == null) {
 			key = IrisPipelines.getPipeline(iris, source);
 		}
 

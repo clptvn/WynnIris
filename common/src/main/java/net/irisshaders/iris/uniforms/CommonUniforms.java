@@ -138,12 +138,7 @@ public class CommonUniforms {
 			// Primary skybox id: skybox entities with this id are discarded because the post-process pass
 			// draws them. 0 means no primary, so every skybox entity uses the GLSL projection fallback.
 			.uniform1i(UniformUpdateFrequency.PER_FRAME, "iris_wynncraftPrimarySkyboxId",
-				() -> net.irisshaders.iris.pipeline.IrisRenderingPipeline.displayedSkyboxId)
-			// A primary that faded out or was switched away within the grace window stays discarded, so the
-			// departed region's still-loaded skybox entity doesn't reappear as a floating patch.
-			.uniform1i(UniformUpdateFrequency.PER_FRAME, "iris_wynncraftRecentSkyboxId",
-				() -> System.currentTimeMillis() < net.irisshaders.iris.pipeline.IrisRenderingPipeline.recentSkyboxExpiryMs
-					? net.irisshaders.iris.pipeline.IrisRenderingPipeline.recentSkyboxId : 0);
+				() -> net.irisshaders.iris.pipeline.IrisRenderingPipeline.displayedSkyboxId);
 	}
 
 	public static void generalCommonUniforms(UniformHolder uniforms, FrameUpdateNotifier updateNotifier, PackDirectives directives) {

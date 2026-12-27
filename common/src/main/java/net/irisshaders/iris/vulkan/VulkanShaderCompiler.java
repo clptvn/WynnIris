@@ -1,5 +1,6 @@
 package net.irisshaders.iris.vulkan;
 
+import net.irisshaders.iris.gl.shader.ShaderCompileException;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.transform.PatchShaderType;
 import net.minecraft.util.Util;
@@ -67,7 +68,9 @@ public class VulkanShaderCompiler implements AutoCloseable {
 
 		try {
 			if (Shaderc.shaderc_result_get_compilation_status(result) != Shaderc.shaderc_compilation_status_success) {
-				throw new IllegalArgumentException("failed to compile " + name + ": " + Shaderc.shaderc_result_get_error_message(result));
+				String error = Shaderc.shaderc_result_get_error_message(result);
+				ShaderCompileException.logFailure(name, error, source);
+				throw new IllegalArgumentException("failed to compile " + name + ": " + error);
 			}
 
 			ByteBuffer bytes = Shaderc.shaderc_result_get_bytes(result);

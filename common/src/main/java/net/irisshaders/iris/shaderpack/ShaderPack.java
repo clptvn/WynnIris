@@ -93,6 +93,8 @@ public class ShaderPack {
 	private final List<String> dimensionIds;
 	private final Int2ObjectArrayMap<BuiltShaderStorageInfo> bufferObjects;
 	private Map<NamespacedId, String> dimensionMap;
+	// WynnIris: Photon, or a pack built from it (MAIN_FINAL.zip and the like), whatever the zip is called.
+	private final boolean photonBased;
 
 	public ShaderPack(Path root, ImmutableList<StringPair> environmentDefines, boolean isZip) throws IOException, IllegalStateException {
 		this(root, Collections.emptyMap(), environmentDefines, isZip);
@@ -110,6 +112,7 @@ public class ShaderPack {
 		boolean isZip) throws IOException, IllegalStateException {
 		// A null path is not allowed.
 		Objects.requireNonNull(root);
+		this.photonBased = Files.exists(root.resolve("program").resolve("d4_deferred_shading.fsh"));
 
 		ArrayList<StringPair> envDefines1 = new ArrayList<>(environmentDefines);
 		envDefines1.addAll(IrisDefines.createIrisReplacements());
@@ -610,6 +613,10 @@ public class ShaderPack {
 		} else {
 			return base;
 		}
+	}
+
+	public boolean isPhotonBased() {
+		return photonBased;
 	}
 
 	public IdMap getIdMap() {

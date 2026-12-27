@@ -2,6 +2,7 @@ package net.irisshaders.iris.pipeline;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuSampler;
@@ -158,18 +159,30 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		{0.0f, 0.0f, 0.0f},           // 8: Solid Black
 		{0.055f, 0.04f, 0.125f},      // 9: Void (dark violet)
 	};
-	private static final long RECENT_SKYBOX_GRACE_MS = 10_000;
+	// How closely the opacity follows the server's fade level: the level arrives in 20 Hz steps, this smooths them.
+	private static final float SKYBOX_FOLLOW_TAU = 0.15f;
+	// A skybox that vanished while still visible (lag, culling, or one the server never fades) is held this long
+	// in case it comes back, then faded with this time constant. Tune these two if dropouts still show.
+	private static final long SKYBOX_DROP_HOLD_MS = 1500;
+	private static final float SKYBOX_DROP_FADE_TAU = 0.4f;
 	// A new skybox id must be detected this many frames in a row before the display switches.
 	private static final int SKYBOX_SWITCH_FRAMES = 3;
 
 	// Skybox state, read by CommonUniforms (iris_wynncraftPrimarySkyboxId and friends) and MixinFogRenderer.
 	public static int displayedSkyboxId = 0;
-	// displayedSkyboxId came from the fallback (no dome in the preferred band), so that fallback keeps it shown.
-	private static boolean skyboxFromFallback = false;
-	// A skybox id that just faded out or was switched away. Its domes stay discarded and can't re-trigger
-	// detection until the grace expires, so a still-loaded dome entity doesn't pop back as a floating patch.
-	public static int recentSkyboxId = 0;
-	public static long recentSkyboxExpiryMs = 0;
+	// The shown skybox's visibility (its server fade level, 1 = opaque) when its mesh was last seen, and when.
+	private static float skyboxSeenAlpha = 0.0f;
+	private static long skyboxSeenMs = 0;
+	// The shown skybox vanished while still visible and is being held.
+	private static boolean skyboxLost = false;
+	// Debug log only: the visibility last written to the log, so a fade logs each 10% step.
+	private static float skyboxLoggedAlpha = 0.0f;
+	// Debug log: the far terrain line as last printed, and when it was last worked out.
+	private static String skyboxLoggedFarTerrain = "";
+	private static long skyboxFarTerrainCheckedMs = 0;
+	// This frame's detections per skybox id, see ImmediateState.consumeSkyboxes.
+	private static final float[] skyboxDomes = new float[10];
+	private static final float[] skyboxBoxes = new float[10];
 	public static float skyboxFadeOpacity = 0.0f;
 	// Fog color override for dark skyboxes, blended into vanilla fog by MixinFogRenderer.
 	public static float[] skyboxFogColor = null;
@@ -192,6 +205,9 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	private final List<AmbienceRenderTargetPool.ResourceRef> ambienceCustomImageRefs = new ArrayList<>();
 	private final boolean wynncraftPhotonShaderPack;
 	private final boolean wynncraftFallbackVfxTranslucency;
+	private final boolean wynncraftSolidEntityTranslucents;
+	// What the skybox paint raises its colours to for this pack: see PaintExponent in WynncraftSkyboxRenderer.
+	private final float wynncraftSkyPaintExponent;
 	private final WynncraftBiomeFogRenderer wynncraftBiomeFogRenderer;
 	private final WynncraftSkyboxRenderer wynncraftSkyboxRenderer;
 	private final WynncraftTransitionRenderer wynncraftTransitionRenderer;
@@ -332,8 +348,26 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			this.occlusionCulling = programSet.getPackDirectives().shouldUseOcclusionCulling();
 			this.resolver = new ProgramFallbackResolver(programSet);
 			String packName = Iris.getCurrentPackName();
-			this.wynncraftPhotonShaderPack = packName != null && packName.toLowerCase(Locale.ROOT).contains("photon");
+			// By the pack's files as well as its name: a Photon build under another file name (MAIN_FINAL.zip) is
+			// still Photon.
+			this.wynncraftPhotonShaderPack = programSet.getPack().isPhotonBased()
+				|| (packName != null && packName.toLowerCase(Locale.ROOT).contains("photon"));
 			this.wynncraftFallbackVfxTranslucency = this.wynncraftPhotonShaderPack && programSet.get(ProgramId.EntitiesTrans).isEmpty();
+			// A pack that turns blending off on the program that draws see-through entity layers, with no blend
+			// set for single buffers either (Photon before Minecraft 26.1): a layer drawn over another replaces it
+			// instead of blending with it.
+			this.wynncraftSolidEntityTranslucents = this.resolver.resolve(ProgramId.EntitiesTrans)
+				.map(source -> source.getDirectives())
+				.filter(directives -> directives.getBufferBlendOverrides().isEmpty()
+					&& directives.getBlendModeOverride().filter(override -> override == BlendModeOverride.OFF).isPresent())
+				.isPresent();
+			// Measured on 1.21.11 with a colour chart painted as the sky (2026-12): Photon and Mellow work in linear
+			// light, and these exponents make them show a dark sky colour as it is; Complementary and BSL show it
+			// about right (plus their haze) at 1. ponytail: a pack list; an unlisted linear-light pack keeps light
+			// pixels in thin far geometry against a skybox. Measuring the pack's response at run time was tried:
+			// haze over the sky reads as "too bright" and pushed Complementary and BSL wrong.
+			boolean mellow = packName != null && packName.toLowerCase(Locale.ROOT).contains("mellow");
+			this.wynncraftSkyPaintExponent = this.wynncraftPhotonShaderPack ? 1.7f : mellow ? 2.1f : 1.0f;
 			this.pack = programSet.getPack();
 			WorldRenderingSettings.INSTANCE.setVertexFormat(FormatAnalyzer.createFormat(true, true, true, true));
 
@@ -859,6 +893,28 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		return wynncraftFallbackVfxTranslucency;
 	}
 
+	/**
+	 * Item layers too faint for the pack's own see-through program (Photon discards under alpha 0.1, and
+	 * Wynncraft draws some effects wholly at alpha 25) are drawn by the synthesized VFX program instead.
+	 */
+	public boolean shouldUseWynncraftFallbackForFaintVfx() {
+		return wynncraftPhotonShaderPack;
+	}
+
+	public boolean drawsSeeThroughEntitiesSolid() {
+		return wynncraftSolidEntityTranslucents;
+	}
+
+	/**
+	 * The synthesized VFX program's key while one of its batches is being drawn (see WynncraftVfxRenderStateShard),
+	 * else null. Both places that pick a program for a draw must ask: the world render pass picks again by the
+	 * vanilla pipeline alone, which is the same one as for ordinary see-through item layers.
+	 */
+	public ShaderKey getWynncraftVfxKey(RenderPipeline source) {
+		return ImmediateState.drawingWynncraftVfx && wynncraftPhotonShaderPack && ImmediateState.isWynncraftVfxCandidatePipeline(source)
+			? ShaderKey.WYNNCRAFT_VFX_TRANSLUCENT : null;
+	}
+
 	private ComputeProgram[] createShadowComputes(ComputeSource[] compute, ProgramSet programSet) {
 		ComputeProgram[] programs = new ComputeProgram[compute.length];
 		for (int i = 0; i < programs.length; i++) {
@@ -1018,7 +1074,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	}
 
 	private ShaderSupplier createFallbackShader(String name, ShaderKey key) throws IOException {
-		boolean photonVfxLayer = key == ShaderKey.WYNNCRAFT_VFX_TRANSLUCENT && this.wynncraftFallbackVfxTranslucency
+		boolean photonVfxLayer = key == ShaderKey.WYNNCRAFT_VFX_TRANSLUCENT && this.wynncraftPhotonShaderPack
 			&& this.renderTargets.getRenderTargetCount() > WYNNCRAFT_PHOTON_VFX_TRANSLUCENT_BUFFER;
 		int[] drawBuffers = photonVfxLayer ? WYNNCRAFT_PHOTON_VFX_DRAW_BUFFER : MAIN_COLOR_DRAW_BUFFER;
 		BlendModeOverride blendModeOverride = photonVfxLayer ? WYNNCRAFT_PHOTON_VFX_BLEND : null;
@@ -1209,6 +1265,17 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 		isRenderingWorld = true;
 
+		// Debug log, for effects that do not show: how this pack draws see-through item layers, and when the player attacks.
+		if (WynncraftDebugLog.enabled()) {
+			if (WynncraftDebugLog.appeared("fx-pack")) {
+				Iris.logger.info("[WynnIris FX] pack={} photon={} fallbackShader={} faintFallbackShader={}", Iris.getCurrentPackName(),
+					wynncraftPhotonShaderPack, wynncraftFallbackVfxTranslucency, shouldUseWynncraftFallbackForFaintVfx());
+			}
+			if (Minecraft.getInstance().player != null && Minecraft.getInstance().player.isSwinging()) {
+				WynncraftDebugLog.info("fx-swing", "[WynnIris FX] ---- attack swing ----");
+			}
+		}
+
 		if (!initializedBlockIds) {
 			WorldRenderingSettings.INSTANCE.setBlockStateIds(
 				BlockMaterialMapping.createBlockStateIdMap(pack.getIdMap().getBlockProperties(), pack.getIdMap().getTagEntries()));
@@ -1390,7 +1457,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		if (displayedSkyboxId > 0 && skyboxFadeOpacity > 0.001f) {
 			RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 			wynncraftSkyboxRenderer.renderSkyPaint(main.getDepthTextureView(), getWynncraftSceneColor(), computeWynncraftGameTime(),
-				skyboxFadeOpacity, displayedSkyboxId, dhCompat.getLodDepthTextureOrNull());
+				skyboxFadeOpacity, displayedSkyboxId, dhCompat.getLodDepthTextureOrNull(), wynncraftSkyPaintExponent);
 		}
 
 		DHCompat.renderLodPass(true);
@@ -1404,88 +1471,90 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		this.wynncraftSkyboxRenderer.captureAfterTranslucents(getWynncraftSceneColor());
 		this.compositeRenderer.renderAll();
 		this.finalPassRenderer.renderFinalPass();
+		WynncraftDebugLog.glErrors("after the shader pack's composite and final passes");
 
 		this.updateWynncraftSkyboxState();
 		this.renderWynncraftPostEffects();
 	}
 
 	/**
-	 * Wynncraft skybox fade, by exponential smoothing: detection fades opacity in, its absence decays it out.
-	 * Frame-rate independent, and resilient to EntityCulling gaps (a 1-2 frame gap is an imperceptible dip).
-	 * A grace period keeps a still-loaded dome from re-triggering the skybox it just faded out of.
+	 * Wynncraft skybox: which one is shown, and how opaque.
+	 * <p>
+	 * The server fades a skybox in and out itself, by animating the translucency level in the dome's tint, and
+	 * leaves the dome loaded but invisible for a few seconds before removing it. So the opacity follows that level
+	 * instead of a timer of ours, and an invisible dome is simply not a skybox: nothing has to be locked out
+	 * afterwards. Only a dome that vanishes while still visible gets a hold and a fade of our own, because the
+	 * server did not fade it: that is a dropout (lag, culling), or a skybox the server never fades (cutscenes).
 	 */
 	private void updateWynncraftSkyboxState() {
-		int preferredId = ImmediateState.consumeSkyboxPreferred();
-		int fallbackId = ImmediateState.consumeSkyboxFallback();
+		ImmediateState.consumeSkyboxes(skyboxDomes, skyboxBoxes);
 		long now = System.currentTimeMillis();
+		int shownBefore = displayedSkyboxId;
+		// For the debug log: what happened this frame, when it is more than the steady state.
+		String event = null;
 
-		// Preferred wins. A fallback (a skybox object outside the preferred band, like a cutscene's close
-		// memory-mist dome) can only start a skybox when none shows, and then keeps it while it is still seen:
-		// dropping it the next frame faded it out, held it for the grace period and restarted it every ~11 s.
-		// Grace blocks the recently faded id (the dome is still loaded but the effect is no longer wanted).
-		boolean keepFallback = skyboxFromFallback && fallbackId > 0 && fallbackId == displayedSkyboxId;
-		boolean viaFallback = false;
-		int detectedId;
-		if (preferredId > 0 && !(preferredId == recentSkyboxId && now < recentSkyboxExpiryMs)) {
-			detectedId = preferredId;
-		} else if (keepFallback
-			|| (fallbackId > 0 && displayedSkyboxId == 0 && !(fallbackId == recentSkyboxId && now < recentSkyboxExpiryMs))) {
-			detectedId = fallbackId;
-			viaFallback = true;
-		} else {
-			detectedId = 0;
-		}
+		// A dome around the camera is the sky. A closed box seen from outside (a cutscene's close memory-mist
+		// box) can only start a skybox when none shows, and then keeps it while it is still seen.
+		int domeId = pickSkybox(skyboxDomes, displayedSkyboxId);
+		int boxId = pickSkybox(skyboxBoxes, displayedSkyboxId);
+		int detectedId = domeId > 0 ? domeId
+			: boxId > 0 && (displayedSkyboxId == 0 || boxId == displayedSkyboxId) ? boxId : 0;
 
 		float dt = Math.max(0.001f, Math.min(0.25f, (now - lastSkyboxFrameMs) / 1000.0f));
 		lastSkyboxFrameMs = now;
 
-		if (detectedId > 0 && detectedId <= 9) {
-			if (detectedId != displayedSkyboxId) {
-				// Debounce, so passing through a wrong region's dome while teleporting doesn't switch skyboxes.
-				if (detectedId == candidateSkyboxId) {
-					candidateFrameCount++;
-				} else {
-					candidateSkyboxId = detectedId;
-					candidateFrameCount = 1;
-				}
-				if (displayedSkyboxId == 0 || candidateFrameCount >= SKYBOX_SWITCH_FRAMES) {
-					if (displayedSkyboxId > 0) {
-						recentSkyboxId = displayedSkyboxId;
-						recentSkyboxExpiryMs = now + RECENT_SKYBOX_GRACE_MS;
-					}
-					displayedSkyboxId = detectedId;
-					skyboxFromFallback = viaFallback;
-					candidateSkyboxId = 0;
-					candidateFrameCount = 0;
-				}
+		if (detectedId > 0 && detectedId != displayedSkyboxId) {
+			// Debounce, so passing through a wrong region's dome while teleporting doesn't switch skyboxes.
+			if (detectedId == candidateSkyboxId) {
+				candidateFrameCount++;
 			} else {
-				skyboxFromFallback = viaFallback;
+				candidateSkyboxId = detectedId;
+				candidateFrameCount = 1;
+			}
+			if (displayedSkyboxId == 0 || candidateFrameCount >= SKYBOX_SWITCH_FRAMES) {
+				displayedSkyboxId = detectedId;
 				candidateSkyboxId = 0;
 				candidateFrameCount = 0;
 			}
-			// Fade in with a ~0.5 s time constant, only once the candidate is committed.
-			if (detectedId == displayedSkyboxId) {
-				skyboxFadeOpacity += (1.0f - skyboxFadeOpacity) * (1.0f - (float) Math.exp(-dt / 0.5f));
-			}
-		} else if (displayedSkyboxId > 0) {
-			// Fade out slowly above 50% (rides out culling gaps), then quickly for a crisp tail.
-			float tau = skyboxFadeOpacity > 0.5f ? 2.0f : 0.6f;
-			skyboxFadeOpacity *= (float) Math.exp(-dt / tau);
-			// Keep the grace refreshed so the dome stays discarded even if it outlives the fade.
-			recentSkyboxId = displayedSkyboxId;
-			recentSkyboxExpiryMs = now + RECENT_SKYBOX_GRACE_MS;
-
-			if (skyboxFadeOpacity < 0.005f) {
-				skyboxFadeOpacity = 0.0f;
-				displayedSkyboxId = 0;
-				skyboxFromFallback = false;
-			}
+		} else {
+			candidateSkyboxId = 0;
+			candidateFrameCount = 0;
 		}
 
-		net.irisshaders.iris.gui.option.WynncraftDebugLog.info("skybox-state",
-			"[WynnIris Skybox] state preferred={} fallback={} detected={} displayed={} opacity={} recent={} graceMs={} -> shader primary={} recent={}",
-			preferredId, fallbackId, detectedId, displayedSkyboxId, String.format("%.3f", skyboxFadeOpacity), recentSkyboxId,
-			Math.max(0, recentSkyboxExpiryMs - now), displayedSkyboxId, now < recentSkyboxExpiryMs ? recentSkyboxId : 0);
+		if (displayedSkyboxId > 0) {
+			float seen = Math.max(skyboxDomes[displayedSkyboxId], skyboxBoxes[displayedSkyboxId]);
+			if (seen >= 0.0f) {
+				// Still loaded: follow the server's fade level, down to nothing once it has faded out.
+				float target = seen > ImmediateState.SKYBOX_MIN_ALPHA ? seen : 0.0f;
+				skyboxFadeOpacity += (target - skyboxFadeOpacity) * (1.0f - (float) Math.exp(-dt / SKYBOX_FOLLOW_TAU));
+				if (skyboxLost) {
+					event = "back after " + (now - skyboxSeenMs) + " ms:";
+				} else if (Math.abs(seen - skyboxLoggedAlpha) >= 0.1f) {
+					event = "level:";
+				}
+				skyboxSeenAlpha = seen;
+				skyboxSeenMs = now;
+				skyboxLost = false;
+				if (target == 0.0f && skyboxFadeOpacity < 0.005f) {
+					clearSkybox();
+				}
+			} else if (skyboxSeenAlpha <= ImmediateState.SKYBOX_MIN_ALPHA) {
+				// Removed after the server faded it out: nothing is left to show.
+				clearSkybox();
+			} else {
+				// Gone while still visible. Hold it in case it comes back, then fade it ourselves.
+				if (!skyboxLost) {
+					event = "lost while visible:";
+				}
+				skyboxLost = true;
+				if (now - skyboxSeenMs > SKYBOX_DROP_HOLD_MS) {
+					skyboxFadeOpacity *= (float) Math.exp(-dt / SKYBOX_DROP_FADE_TAU);
+					if (skyboxFadeOpacity < 0.005f) {
+						clearSkybox();
+					}
+				}
+			}
+		}
 
 		// Fog darkening only for dark skyboxes (3, 4, 5, 7), not while raining, scaled by daylight because the
 		// scene is already dark at night.
@@ -1507,6 +1576,74 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			skyboxFogColor = null;
 			skyboxFogBlendFactor = 0.0f;
 		}
+
+		if (net.irisshaders.iris.gui.option.WynncraftDebugLog.enabled()) {
+			if (displayedSkyboxId != shownBefore) {
+				event = "changed " + shownBefore + " -> " + displayedSkyboxId + ":";
+			}
+			// Far terrain mods decide which pixels the sky paint and the scene effects touch. Printed when it changes.
+			// Same line as on 1.21.11; Voxy has no build for this Minecraft version.
+			if (displayedSkyboxId != 0 && now - skyboxFarTerrainCheckedMs >= 1000) {
+				skyboxFarTerrainCheckedMs = now;
+				String farTerrain = "pack=" + Iris.getCurrentPackName()
+					+ " dh=[depthTex=" + (dhCompat.getLodDepthTextureOrNull() != null) + " farPlane=" + (int) DHCompat.getFarPlane() + "]"
+					+ " voxy=[none]"
+					+ " renderDistance=" + Minecraft.getInstance().options.getEffectiveRenderDistance()
+					+ " loadedChunksEnd=" + (int) CameraUniforms.getLoadedChunksEnd();
+				if (!farTerrain.equals(skyboxLoggedFarTerrain)) {
+					skyboxLoggedFarTerrain = farTerrain;
+					Iris.logger.info("[WynnIris Skybox] far terrain: {}", farTerrain);
+				}
+			}
+			// Events always log; the steady state at most once a second, and only while a skybox is around.
+			if (event != null || net.irisshaders.iris.gui.option.WynncraftDebugLog.shouldLog("skybox-state")) {
+				String domes = describeSkyboxes(skyboxDomes);
+				String boxes = describeSkyboxes(skyboxBoxes);
+				if (event != null || !domes.isEmpty() || !boxes.isEmpty() || displayedSkyboxId != 0) {
+					String message = "[WynnIris Skybox] {} domes=[{}] boxes=[{}] detected={} shown={} opacity={} seenAlpha={} unseenMs={} candidate={}x{} fogBlend={} rain={}";
+					Object[] args = {event != null ? event : "state:", domes, boxes, detectedId, displayedSkyboxId,
+						String.format("%.3f", skyboxFadeOpacity), String.format("%.2f", skyboxSeenAlpha),
+						displayedSkyboxId != 0 ? now - skyboxSeenMs : 0, candidateSkyboxId, candidateFrameCount,
+						String.format("%.3f", skyboxFogBlendFactor), raining};
+					if (event != null) {
+						skyboxLoggedAlpha = skyboxSeenAlpha;
+						Iris.logger.info(message, args);
+					} else {
+						net.irisshaders.iris.gui.option.WynncraftDebugLog.info("skybox-state", message, args);
+					}
+				}
+			}
+		}
+	}
+
+	/** The most visible skybox in {@code alphas} (index = id), keeping {@code current} on a tie; 0 if none shows. */
+	private static int pickSkybox(float[] alphas, int current) {
+		int best = 0;
+		for (int id = 1; id < alphas.length; id++) {
+			if (alphas[id] > ImmediateState.SKYBOX_MIN_ALPHA
+				&& (best == 0 || alphas[id] > alphas[best] || (id == current && alphas[id] == alphas[best]))) {
+				best = id;
+			}
+		}
+		return best;
+	}
+
+	private static void clearSkybox() {
+		displayedSkyboxId = 0;
+		skyboxFadeOpacity = 0.0f;
+		skyboxSeenAlpha = 0.0f;
+		skyboxLost = false;
+	}
+
+	/** Debug log: every skybox id seen this frame with its visibility, like {@code 7@1.00 4@0.35}. */
+	private static String describeSkyboxes(float[] alphas) {
+		StringBuilder text = new StringBuilder();
+		for (int id = 1; id < alphas.length; id++) {
+			if (alphas[id] >= 0.0f) {
+				text.append(text.isEmpty() ? "" : " ").append(id).append('@').append(String.format("%.2f", alphas[id]));
+			}
+		}
+		return text.toString();
 	}
 
 	/** The Mist Woods fog is showing, so MixinLevelRenderer should snapshot depth after translucent entities. */
@@ -1579,6 +1716,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 			GpuTextureView fogDepth = entityDepthThisFrame ? biomeFogDepthView : renderTargets.getDepthTextureView(1);
 			wynncraftBiomeFogRenderer.render(main.getDepthTextureView(), fogDepth, main.getColorTextureView(),
 				fogStart, fogEnd, biomeFogOpacity, fogDensity, warmthReductionStrength);
+			WynncraftDebugLog.glErrors("after Wynncraft Biome Fog");
 		}
 
 		// Atmospheric tint, darkening and directional fog on terrain and entities. Sky pixels were painted in
@@ -1588,12 +1726,23 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				skyboxFadeOpacity, displayedSkyboxId, dhCompat.getLodDepthTextureOrNull());
 		}
 
+		// Flashback "Render Sky" off: replace the pack's sky with Flashback's flat colour so the green
+		// screen works with shaders. After the final pass and our effects so the colour stays exact.
+		float[] flashbackSky = net.irisshaders.iris.compat.FlashbackSkyOverride.getSkyColour();
+		if (flashbackSky != null) {
+			// Keeping Wynncraft skies: let the painted skybox show through by its fade opacity.
+			boolean keepWynnSky = !IrisVideoSettings.wynncraftFlashbackCoversSkyboxes && displayedSkyboxId > 0;
+			wynncraftSkyboxRenderer.renderSolidSky(main.getDepthTextureView(), main.getColorTextureView(), dhCompat.getLodDepthTextureOrNull(),
+				flashbackSky, keepWynnSky ? 1.0f - skyboxFadeOpacity : 1.0f);
+		}
+
 		// Transitions detected on text display entities (or the debug keys), independent of the skybox.
 		ImmediateState.TransitionDetection transition = ImmediateState.consumeTransitionDetection();
 		float transProgress = transition.opacity() / 255.0f;
 		if (transition.type() > 0 && transProgress > 0.001f) {
 			wynncraftTransitionRenderer.render(main.getColorTextureView(), computeWynncraftGameTime(), transition.type(), transProgress,
 				transition.color());
+			WynncraftDebugLog.glErrors("after Wynncraft Transition");
 		}
 	}
 
@@ -1842,11 +1991,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 		if (Iris.getPipelineManager().getPipelineNullable() == this) {
 			skyboxFogColor = null;
 			skyboxFogBlendFactor = 0.0f;
-			displayedSkyboxId = 0;
-			skyboxFromFallback = false;
-			skyboxFadeOpacity = 0.0f;
-			recentSkyboxId = 0;
-			recentSkyboxExpiryMs = 0;
+			clearSkybox();
 		}
 
 		this.frameUniforms.close();

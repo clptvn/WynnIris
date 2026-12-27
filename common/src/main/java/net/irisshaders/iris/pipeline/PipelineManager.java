@@ -30,7 +30,10 @@ public class PipelineManager {
 			SystemTimeUniforms.TIMER.reset();
 
 			Iris.logger.info("Creating pipeline for dimension {}", currentDimension);
+			long buildStart = System.nanoTime();
 			pipeline = pipelineFactory.apply(currentDimension);
+			WynncraftDebugLog.info("pipeline-build-time", "[perf] Pipeline {} built in {} ms",
+				currentDimension, (System.nanoTime() - buildStart) / 1_000_000);
 			pipelinesPerDimension.put(currentDimension, pipeline);
 
 			// A surviving Voxy world engine (e.g. Wynncraft world switch: level

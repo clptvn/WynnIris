@@ -63,6 +63,15 @@ public class MixinTextDisplayRenderer {
 
 		// Quick check: does the plain text contain any PUA character?
 		String plain = text.getString();
+
+		// Debug log, for effects that do not show: one line when a text display turns up.
+		if (IrisVideoSettings.wynncraftDebugLogging && net.irisshaders.iris.gui.option.WynncraftDebugLog.appeared("fx-text:" + plain.hashCode())) {
+			StringBuilder chars = new StringBuilder();
+			plain.codePoints().limit(12).forEach(c -> chars.append(c > 0x20 && c < 0x7F ? String.valueOf((char) c) : String.format("\\u%04X", c)));
+			net.irisshaders.iris.Iris.logger.info("[WynnIris FX] text display chars={} length={} opacity={} flags={} background={}",
+				chars, plain.length(), trs.textOpacity().get(interpolationProgress) & 0xFF, trs.flags(),
+				Integer.toHexString(trs.backgroundColor().get(interpolationProgress)));
+		}
 		boolean hasPUA = false;
 		for (int i = 0; i < plain.length(); i++) {
 			char c = plain.charAt(i);

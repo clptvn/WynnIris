@@ -2,12 +2,15 @@ package net.irisshaders.iris.mixin;
 
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.gl.shader.ShaderCompileException;
+import net.irisshaders.iris.gui.option.WynncraftDebugLog;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,6 +19,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientPacketListener.class)
 public class MixinClientPacketListener {
+	// Debug log, for effects that do not show: one line when the server starts sending a kind of particle.
+	@Inject(method = "handleParticleEvent", at = @At("HEAD"))
+	private void iris$logParticles(ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
+		if (!WynncraftDebugLog.enabled()) {
+			return;
+		}
+		String type = String.valueOf(BuiltInRegistries.PARTICLE_TYPE.getKey(packet.particle().getType()));
+		if (WynncraftDebugLog.appeared("fx-particle:" + type)) {
+			Iris.logger.info("[WynnIris FX] particles type={} count={}", type, packet.count());
+		}
+	}
+
 	@Inject(method = "handleLogin", at = @At("TAIL"))
 	private void iris$showUpdateMessage(ClientboundLoginPacket a, CallbackInfo ci) {
 		if (Minecraft.getInstance().player == null) {

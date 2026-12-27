@@ -149,8 +149,7 @@ public class EntityPatcher {
 		{
 		    int irisW_skyId = irisW_skyboxSignal(Sampler0, iris_wynncraft_texcoord);
 		    if (irisW_skyId > 0) {
-		        if (irisW_skyId == iris_wynncraftPrimarySkyboxId
-		            || irisW_skyId == iris_wynncraftRecentSkyboxId) {
+		        if (irisW_skyId == iris_wynncraftPrimarySkyboxId) {
 		            discard;
 		        }
 		        float irisW_skyTime = fract(iris_globalInfo.GameTime) * 12000.0;
@@ -166,8 +165,7 @@ public class EntityPatcher {
 		{
 		    int irisW_skyId = irisW_skyboxSignal(Sampler0, iris_wynncraft_texcoord);
 		    if (irisW_skyId > 0) {
-		        if (irisW_skyId == iris_wynncraftPrimarySkyboxId
-		            || irisW_skyId == iris_wynncraftRecentSkyboxId) {
+		        if (irisW_skyId == iris_wynncraftPrimarySkyboxId) {
 		            discard;
 		        }
 		        float irisW_skyTime = fract(iris_globalInfo.GameTime) * 12000.0;
@@ -196,8 +194,7 @@ public class EntityPatcher {
 		        if (irisW_skyId < 1 || irisW_skyId > 9) irisW_skyId = 0;
 		    }
 		    if (irisW_skyId > 0) {
-		        if (irisW_skyId == iris_wynncraftPrimarySkyboxId
-		            || irisW_skyId == iris_wynncraftRecentSkyboxId) {
+		        if (irisW_skyId == iris_wynncraftPrimarySkyboxId) {
 		            discard;
 		        }
 		        float irisW_skyTime = fract(iris_globalInfo.GameTime) * 12000.0;
@@ -1296,7 +1293,7 @@ public class EntityPatcher {
 			boolean hadSampler0BeforeWynnIrisInjection = root.identifierIndex.has("Sampler0");
 			iris$logShaderPatchDebug("entity-fragment-start",
 				"[WynnIris EntityPatch] fragment start program={} hasSampler0Before={} hasGeo={} hasTes={} hand={}",
-				parameters.type, hadSampler0BeforeWynnIrisInjection, parameters.hasGeometry, parameters.hasTesselation, parameters.isHandProgram());
+				parameters.name, hadSampler0BeforeWynnIrisInjection, parameters.hasGeometry, parameters.hasTesselation, parameters.isHandProgram());
 
 
 			tree.prependMainFunctionBody(t,
@@ -1312,7 +1309,7 @@ public class EntityPatcher {
 
 			if (!hadSampler0BeforeWynnIrisInjection) {
 				iris$logShaderPatchDebug("entity-fragment-sampler0",
-					"[WynnIris EntityPatch] injecting missing Sampler0 declaration for program={}", parameters.type);
+					"[WynnIris EntityPatch] injecting missing Sampler0 declaration for program={}", parameters.name);
 				tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "uniform sampler2D Sampler0;");
 			}
 			tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "uniform float iris_glintBrightness;");
@@ -1320,7 +1317,6 @@ public class EntityPatcher {
 			tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "uniform float iris_wynncraftEntityEmissivity;");
 			tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "uniform float iris_wynncraftEntityBoost;");
 			tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "uniform int iris_wynncraftPrimarySkyboxId;");
-			tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "uniform int iris_wynncraftRecentSkyboxId;");
 
 			// Inject Wynncraft GLSL functions into fragment shader.
 			// Use BEFORE_FUNCTIONS so they land after all uniform/varying declarations.
@@ -1345,7 +1341,7 @@ public class EntityPatcher {
 			if (fragOutput != null) {
 				iris$logShaderPatchDebug("entity-fragment-forward",
 					"[WynnIris EntityPatch] forward path program={} output={} premul={} applyLightTweaks={}",
-					parameters.type, fragOutput.name(), fragOutput.premultiplied(), applyEntityLightTweaks);
+					parameters.name, fragOutput.name(), fragOutput.premultiplied(), applyEntityLightTweaks);
 				// FORWARD PATH: append effects after main().
 				// Skybox apply runs first — replaces fragment color for skybox entities.
 				// Guard flag prevents subsequent effects from mutating skybox output.
@@ -1366,11 +1362,11 @@ public class EntityPatcher {
 							.replace("ALBEDO_VAR", earlyTintAnchor.albedoVar())));
 					iris$logShaderPatchDebug("entity-fragment-early-tint",
 						"[WynnIris EntityPatch] forward early tint anchored program={} albedoVar={}",
-						parameters.type, earlyTintAnchor.albedoVar());
+						parameters.name, earlyTintAnchor.albedoVar());
 				} else {
 					iris$logShaderPatchDebug("entity-fragment-early-tint-fallback",
 						"[WynnIris EntityPatch] no entityColor albedo anchor; tint ids 15-24 use end-of-main relight fallback program={}",
-						parameters.type);
+						parameters.name);
 				}
 
 				String skyboxApplyCode = (fragOutput.premultiplied()
@@ -1425,7 +1421,7 @@ public class EntityPatcher {
 						overlayAnchor != null ? overlayAnchor.albedoVar() : null);
 					iris$logShaderPatchDebug("entity-fragment-deferred",
 						"[WynnIris EntityPatch] deferred path program={} overlayAnchor={} discardAnchor={} applyLightTweaks={}",
-						parameters.type,
+						parameters.name,
 						overlayAnchor == null ? "none" : overlayAnchor.albedoVar(),
 						discardAnchor == null ? "none" : discardAnchor.albedoVar(),
 						applyEntityLightTweaks);
@@ -2200,7 +2196,7 @@ public class EntityPatcher {
 			FragOutput fragOutput = resolveFragOutput(root);
 			if (fragOutput == null) {
 				iris$logShaderPatchDebug("text-bg-alpha-skip",
-					"[WynnIris] Text background alpha clamp skipped (no resolvable output) program={}", parameters.type);
+					"[WynnIris] Text background alpha clamp skipped (no resolvable output) program={}", parameters.name);
 				return;
 			}
 			// Straight-alpha clamp on purpose, ignoring FragOutput.premultiplied():
@@ -2214,7 +2210,7 @@ public class EntityPatcher {
 			tree.appendMainFunctionBody(t,
 				fragOutput.name() + ".a = min(" + fragOutput.name() + ".a, irisW_textBgVertAlpha);");
 			iris$logShaderPatchDebug("text-bg-alpha",
-				"[WynnIris] Text background alpha clamp applied program={} output={}", parameters.type, fragOutput.name());
+				"[WynnIris] Text background alpha clamp applied program={} output={}", parameters.name, fragOutput.name());
 		}
 	}
 
@@ -2237,8 +2233,9 @@ public class EntityPatcher {
 		VaryingTransformer.add(t, tree, parameters, Type.I32VEC3, "iris_entityInfo");
 	}
 
+	// Not rate-limited: each program is patched once per shader load, and a per-key limit dropped all but the first.
 	private static void iris$logShaderPatchDebug(String key, String message, Object... args) {
-		net.irisshaders.iris.gui.option.WynncraftDebugLog.info(key, message, args);
+		if (net.irisshaders.iris.gui.option.WynncraftDebugLog.enabled()) net.irisshaders.iris.Iris.logger.info(message, args);
 	}
 
 	private static String irisw_decodeBlockEntityId(String blockEntityIdExpression) {
