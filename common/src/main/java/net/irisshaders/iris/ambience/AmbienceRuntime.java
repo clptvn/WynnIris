@@ -29,6 +29,8 @@ public final class AmbienceRuntime {
 	private static String firstFrameSwitchProfileKey;
 	private static long firstFrameSwitchCompleteNanos;
 	private static String lastAutoWarmAttemptKey;
+	private static String checkedPack;
+	private static long checkedRevision;
 
 	private AmbienceRuntime() {
 	}
@@ -150,6 +152,7 @@ public final class AmbienceRuntime {
 	}
 
 	public static void reset() {
+		checkedPack = null;
 		pendingProfile = null;
 		pendingRestore = false;
 		deferredProfile = null;
@@ -161,6 +164,7 @@ public final class AmbienceRuntime {
 	}
 
 	public static void invalidateActiveProfile() {
+		checkedPack = null;
 		activeProfile = null;
 		pendingProfile = null;
 		pendingRestore = false;
@@ -247,7 +251,15 @@ public final class AmbienceRuntime {
 		if (!IrisVideoSettings.wynncraftAmbienceAutoWarmCache || !IrisVideoSettings.wynncraftAmbienceEnabled || minecraft.screen != null) {
 			return false;
 		}
+		// Only pack changes can affect the auto-warmup list. Avoid sorting every profile's options each tick.
+		String pack = IrisVideoSettings.wynncraftSelectedAmbiencePack;
+		long revision = AmbiencePackManager.getInstance().warmupRevision();
+		if (lastAutoWarmAttemptKey != null && pack != null && pack.equals(checkedPack) && revision == checkedRevision) {
+			return false;
+		}
 		WarmupStartResult result = startWarmSelectedPackProfiles("auto", true);
+		checkedPack = pack;
+		checkedRevision = revision;
 		if (!result.started()) {
 			return false;
 		}

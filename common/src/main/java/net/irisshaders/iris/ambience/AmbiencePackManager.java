@@ -51,6 +51,7 @@ public final class AmbiencePackManager {
 	private volatile Map<String, String> installedShaderPacks = Map.of();
 	private long lastLoadMillis;
 	private long lastInstalledShaderPackRefreshMillis;
+	private long warmupRevision;
 	private int lastResolvedRegionCount;
 	private boolean loaded;
 
@@ -667,6 +668,7 @@ public final class AmbiencePackManager {
 			throw new IOException("Ambience pack has no path: " + packId);
 		}
 		packs.remove(packId);
+		warmupRevision++;
 		if (Files.isDirectory(path)) {
 			try (var entries = Files.walk(path)) {
 				entries.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
@@ -1052,6 +1054,7 @@ public final class AmbiencePackManager {
 	}
 
 	private void writeJsonAtomic(Path target, Object value) throws IOException {
+		warmupRevision++;
 		Files.createDirectories(target.getParent());
 		Path temp = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".tmp");
 		try {
@@ -1243,6 +1246,7 @@ public final class AmbiencePackManager {
 	}
 
 	public synchronized void refreshInstalledShaderPacks() {
+		warmupRevision++;
 		Map<String, String> installed = new LinkedHashMap<>();
 		try {
 			for (String name : Iris.getShaderpacksDirectoryManager().enumerate()) {
@@ -1255,6 +1259,10 @@ public final class AmbiencePackManager {
 		lastInstalledShaderPackRefreshMillis = System.currentTimeMillis();
 		WynncraftDebugLog.info("ambience-installed-shaderpack-cache",
 			"Refreshed ambience shaderpack cache: {} entries", installedShaderPacks.size());
+	}
+
+	synchronized long warmupRevision() {
+		return warmupRevision;
 	}
 
 	public int getInstalledShaderPackCount() {
