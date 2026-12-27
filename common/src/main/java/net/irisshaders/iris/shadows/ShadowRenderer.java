@@ -173,7 +173,7 @@ public class ShadowRenderer {
 
 		int processors = Runtime.getRuntime().availableProcessors();
 		this.buffers = new RenderBuffers(processors);
-		this.outlineBuffers = new OutlineBufferSource();
+		this.outlineBuffers = new ShadowOutlineBufferSource();
 
 		configureSamplingSettings(shadowDirectives);
 
