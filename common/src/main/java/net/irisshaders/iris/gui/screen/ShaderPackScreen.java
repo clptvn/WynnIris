@@ -144,6 +144,13 @@ public class ShaderPackScreen extends Screen implements HudHideable, ShaderPackO
 	}
 
 	@Override
+	protected void extractMenuBackground(final GuiGraphicsExtractor graphics) {
+		if (!this.guiHidden) {
+			super.extractMenuBackground(graphics);
+		}
+	}
+
+	@Override
 	public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
 		notifier.onNewFrame();
 		backgroundInit = 1.0f;
@@ -258,6 +265,10 @@ public class ShaderPackScreen extends Screen implements HudHideable, ShaderPackO
 	@Override
 	public void setdraggedButton(@Nullable AbstractElementWidget<?> widget) {
 		this.draggedButton = widget;
+	}
+
+	public boolean isDraggingRealtimeSlider() {
+		return this.draggedButton != null;
 	}
 
 	// The iris buttons only hear about mouse stuff directly above them, this tells them about any release

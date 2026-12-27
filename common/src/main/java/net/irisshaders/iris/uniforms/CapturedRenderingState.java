@@ -25,6 +25,7 @@ public class CapturedRenderingState {
 
 	private int currentRenderedEntity = -1;
 	private int currentRenderedItem = -1;
+	private int currentRenderedParticle;
 	private boolean currentRenderedItemInHand;
 	private boolean currentRenderedItemSkipsItemTint;
 	private int textureReloadCount = 0;
@@ -121,6 +122,14 @@ public class CapturedRenderingState {
 
 	public int getCurrentRenderedEntity() {
 		return currentRenderedEntity;
+	}
+
+	public int getCurrentRenderedParticle() {
+		return currentRenderedParticle;
+	}
+
+	public void setCurrentRenderedParticle(int particle) {
+		this.currentRenderedParticle = particle;
 	}
 
 	public int getCurrentRenderedItem() {
