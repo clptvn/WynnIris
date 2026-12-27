@@ -256,6 +256,13 @@ public class RenderTargets {
 		}
 	}
 
+	public void resyncPooledTargetSizes() {
+		if (ambiencePool == null) return;
+		for (int i = 0; i < targets.length; i++) {
+			if (targets[i] != null) ambiencePool.restoreMainColorSize(i, targets[i]);
+		}
+	}
+
 	public GpuTexture getDepthTexture() {
 		return currentDepthTexture;
 	}

@@ -51,15 +51,9 @@ public final class AmbienceRenderTargetPool {
 		ColorTargetKey key = new ColorTargetKey(index, internalFormat, pixelFormat);
 		Entry<RenderTarget> entry = mainColorTargets.get(key);
 		if (entry != null) {
-			RenderTarget physical = entry.value;
-			if (physical.getWidth() != width || physical.getHeight() != height) {
-				long newBytes = 2L * width * height * bytesPerPixel(internalFormat);
-				estimatedBytes += newBytes - entry.bytes;
-				entry.bytes = newBytes;
-				physical.resize(width, height);
-			}
+			resizeMainColor(entry, width, height);
 			hits++;
-			return new AcquiredRenderTarget(physical.sharedView(), allocation.retain(entry));
+			return new AcquiredRenderTarget(entry.value.sharedView(), allocation.retain(entry));
 		}
 
 		misses++;
@@ -75,6 +69,23 @@ public final class AmbienceRenderTargetPool {
 		estimatedBytes += bytes;
 		logPoolStats("ambience-pool-main-color");
 		return new AcquiredRenderTarget(physical.sharedView(), allocation.retain(entry));
+	}
+
+	// A shared view keeps the profile's dimensions even when another profile resizes the physical texture.
+	public void restoreMainColorSize(int index, RenderTarget view) {
+		InternalTextureFormat format = view.getInternalFormat();
+		Entry<RenderTarget> entry = mainColorTargets.get(new ColorTargetKey(index, format, format.getPixelFormat()));
+		resizeMainColor(entry, view.getWidth(), view.getHeight());
+	}
+
+	private void resizeMainColor(Entry<RenderTarget> entry, int width, int height) {
+		RenderTarget physical = entry.value;
+		if (physical.getWidth() != width || physical.getHeight() != height) {
+			long newBytes = 2L * width * height * bytesPerPixel(physical.getInternalFormat());
+			estimatedBytes += newBytes - entry.bytes;
+			entry.bytes = newBytes;
+			physical.resize(width, height);
+		}
 	}
 
 	public AcquiredDepthCopies acquireMainDepthCopies(Allocation allocation, int width, int height, TextureFormat format) {
