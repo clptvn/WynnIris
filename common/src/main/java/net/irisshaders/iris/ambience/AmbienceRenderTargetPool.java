@@ -10,11 +10,18 @@ import net.irisshaders.iris.gl.image.GlImage;
 import net.irisshaders.iris.gl.texture.InternalTextureFormat;
 import net.irisshaders.iris.gl.texture.PixelFormat;
 import net.irisshaders.iris.gl.texture.PixelType;
+import net.irisshaders.iris.gl.texture.TextureAccess;
 import net.irisshaders.iris.gl.texture.TextureType;
+import net.irisshaders.iris.shaderpack.texture.CustomTextureData;
+import net.irisshaders.iris.shaderpack.texture.TextureStage;
+import net.irisshaders.iris.targets.backed.NativeImageBackedCustomTexture;
+import net.irisshaders.iris.gl.texture.GlTexture;
 import net.irisshaders.iris.gui.option.WynncraftDebugLog;
 import net.irisshaders.iris.shaderpack.ImageInformation;
 import net.irisshaders.iris.targets.RenderTarget;
 
+import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -24,6 +31,7 @@ import java.util.Set;
 
 public final class AmbienceRenderTargetPool {
 	private final Map<PostKey, Entry<Integer>> postTextures = new HashMap<>();
+	private final Map<PackTextureKey, Entry<TextureAccess>> packTextures = new HashMap<>();
 	private final Map<ColorTargetKey, Entry<RenderTarget>> mainColorTargets = new HashMap<>();
 	private final Map<DepthCopiesKey, Entry<DepthCopies>> mainDepthCopies = new HashMap<>();
 	private final Map<ShadowDepthKey, Entry<DepthCopies>> shadowDepthCopies = new HashMap<>();
@@ -198,6 +206,7 @@ public final class AmbienceRenderTargetPool {
 		mainColorTargets.values().forEach(Entry::destroy);
 		shadowColorTargets.values().forEach(Entry::destroy);
 		postTextures.values().forEach(Entry::destroy);
+		packTextures.values().forEach(Entry::destroy);
 		customImages.values().forEach(Entry::destroy);
 		mainDepthCopies.values().forEach(Entry::destroy);
 		shadowDepthCopies.values().forEach(Entry::destroy);
@@ -207,6 +216,7 @@ public final class AmbienceRenderTargetPool {
 		shadowDepthCopies.clear();
 		shadowColorTargets.clear();
 		postTextures.clear();
+		packTextures.clear();
 		customImages.clear();
 		estimatedBytes = 0;
 		hits = 0;
@@ -216,7 +226,7 @@ public final class AmbienceRenderTargetPool {
 	}
 
 	public int getResourceCount() {
-		return mainColorTargets.size() + mainDepthCopies.size() + shadowDepthCopies.size() + shadowColorTargets.size() + postTextures.size() + customImages.size();
+		return mainColorTargets.size() + mainDepthCopies.size() + shadowDepthCopies.size() + shadowColorTargets.size() + postTextures.size() + packTextures.size() + customImages.size();
 	}
 
 	public long getEstimatedBytes() {
@@ -246,6 +256,7 @@ public final class AmbienceRenderTargetPool {
 			summarize(shadowDepthCopies.values()),
 			summarize(shadowColorTargets.values()),
 			summarize(postTextures.values()),
+			summarize(packTextures.values()),
 			summarize(customImages.values())
 		);
 	}
@@ -368,6 +379,7 @@ public final class AmbienceRenderTargetPool {
 		SHADOW_DEPTH,
 		SHADOW_COLOR,
 		POST_TEXTURE,
+		PACK_TEXTURE,
 		CUSTOM_IMAGE
 	}
 
@@ -382,6 +394,8 @@ public final class AmbienceRenderTargetPool {
 		private long shadowColorBytes;
 		private int postTextureCount;
 		private long postTextureBytes;
+		private int packTextureCount;
+		private long packTextureBytes;
 		private int customImageCount;
 		private long customImageBytes;
 
@@ -407,6 +421,10 @@ public final class AmbienceRenderTargetPool {
 					postTextureCount++;
 					postTextureBytes += entry.bytes;
 				}
+				case PACK_TEXTURE -> {
+					packTextureCount++;
+					packTextureBytes += entry.bytes;
+				}
 				case CUSTOM_IMAGE -> {
 					customImageCount++;
 					customImageBytes += entry.bytes;
@@ -421,6 +439,7 @@ public final class AmbienceRenderTargetPool {
 				new ResourceBreakdown(shadowDepthCount, shadowDepthBytes),
 				new ResourceBreakdown(shadowColorCount, shadowColorBytes),
 				new ResourceBreakdown(postTextureCount, postTextureBytes),
+				new ResourceBreakdown(packTextureCount, packTextureBytes),
 				new ResourceBreakdown(customImageCount, customImageBytes)
 			);
 		}
@@ -450,6 +469,34 @@ public final class AmbienceRenderTargetPool {
 				hits++;
 			}
 			return new PostTexture(entry.value, retain(entry));
+		}
+
+		public TextureAccess acquirePackTexture(TextureStage stage, String sampler, CustomTextureData data, TextureLoader loader) throws IOException {
+			requireOpen();
+			PackTextureKey key = PackTextureKey.of(stage, sampler, data);
+			Entry<TextureAccess> entry = packTextures.get(key);
+			if (entry == null) {
+				misses++;
+				PackTextureKey stored = key.snapshot();
+				TextureAccess texture = loader.load();
+				long bytes;
+				Runnable release;
+				if (texture instanceof NativeImageBackedCustomTexture png) {
+					bytes = 4L * png.getPixels().getWidth() * png.getPixels().getHeight();
+					release = png::close;
+				} else {
+					bytes = (long) key.width * key.height * key.depth * bytesPerPixel(key.format);
+					release = ((GlTexture) texture)::destroy;
+				}
+				entry = new Entry<>(ResourceType.PACK_TEXTURE, texture, bytes, release, () -> packTextures.remove(stored));
+				packTextures.put(stored, entry);
+				estimatedBytes += bytes;
+			} else {
+				hits++;
+			}
+			// Pack inputs live for the entire pipeline allocation, including through window resizes.
+			retain(entry);
+			return entry.value;
 		}
 
 		private ResourceRef retain(Entry<?> entry) {
@@ -578,13 +625,14 @@ public final class AmbienceRenderTargetPool {
 
 	public record PoolBreakdown(ResourceBreakdown mainColor, ResourceBreakdown mainDepth,
 								ResourceBreakdown shadowDepth, ResourceBreakdown shadowColor,
-								ResourceBreakdown postTextures, ResourceBreakdown customImages) {
+								ResourceBreakdown postTextures, ResourceBreakdown packTextures, ResourceBreakdown customImages) {
 		public String compact() {
 			return "mainColor=" + mainColor.compact()
 				+ "|mainDepth=" + mainDepth.compact()
 				+ "|shadowDepth=" + shadowDepth.compact()
 				+ "|shadowColor=" + shadowColor.compact()
 				+ "|postTextures=" + postTextures.compact()
+				+ "|packTextures=" + packTextures.compact()
 				+ "|customImages=" + customImages.compact();
 		}
 	}
@@ -630,6 +678,47 @@ public final class AmbienceRenderTargetPool {
 		public void close() {
 			if (ref == null) GlStateManager._deleteTexture(texture);
 			else ref.close();
+		}
+	}
+
+	@FunctionalInterface
+	public interface TextureLoader {
+		TextureAccess load() throws IOException;
+	}
+
+	// File names can resolve to different bytes after an edit. Match the whole upload, including sampler state.
+	private record PackTextureKey(TextureStage stage, String sampler, Class<?> kind, int width, int height, int depth,
+								  InternalTextureFormat format, PixelFormat pixels, PixelType type,
+								  boolean blur, boolean clamp, ByteBuffer content) {
+		private PackTextureKey snapshot() {
+			ByteBuffer copy = ByteBuffer.allocate(content.remaining()).put(content.duplicate()).flip();
+			return new PackTextureKey(stage, sampler, kind, width, height, depth, format, pixels, type, blur, clamp, copy.asReadOnlyBuffer());
+		}
+
+		static PackTextureKey of(TextureStage stage, String sampler, CustomTextureData data) {
+			if (data instanceof CustomTextureData.PngData png) {
+				var filter = png.getFilteringData();
+				return new PackTextureKey(stage, sampler, data.getClass(), 0, 0, 0, null, null, null,
+					filter.shouldBlur(), filter.shouldClamp(), ByteBuffer.wrap(png.getContent()).asReadOnlyBuffer());
+			}
+
+			var raw = (CustomTextureData.RawData) data;
+			var filter = raw.getFilteringData();
+			int width, height = 1, depth = 1;
+			if (raw instanceof CustomTextureData.RawData1D line) {
+				width = line.getSizeX();
+			} else if (raw instanceof CustomTextureData.RawData2D plane) {
+				width = plane.getSizeX();
+				height = plane.getSizeY();
+			} else {
+				var volume = (CustomTextureData.RawData3D) raw;
+				width = volume.getSizeX();
+				height = volume.getSizeY();
+				depth = volume.getSizeZ();
+			}
+			return new PackTextureKey(stage, sampler, data.getClass(), width, height, depth,
+				raw.getInternalFormat(), raw.getPixelFormat(), raw.getPixelType(),
+				filter.shouldBlur(), filter.shouldClamp(), ByteBuffer.wrap(raw.getContent()).asReadOnlyBuffer());
 		}
 	}
 
