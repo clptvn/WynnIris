@@ -95,6 +95,11 @@ public class ProgramDirectives {
 			explicitFlips = Int2BooleanMaps.EMPTY_MAP;
 		}
 
+		if (source.getFragmentSource().isEmpty()) {
+			this.mipmappedBuffers = ImmutableSet.of();
+			return;
+		}
+
 		HashSet<Integer> mipmappedBuffers = new HashSet<>();
 		DispatchingDirectiveHolder directiveHolder = new DispatchingDirectiveHolder();
 
