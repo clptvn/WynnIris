@@ -95,6 +95,10 @@ public class DHCompat {
 		}
 	}
 
+	public void resetAmbienceDepth() {
+		if (this.compat != null) this.compat.resetAmbienceDepth();
+	}
+
 	public static void renderLodPass(boolean deferred) {
 		if (dhPresent) {
 			LodRendererEvents.renderLodPass(deferred);

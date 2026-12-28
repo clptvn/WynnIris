@@ -783,6 +783,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 
 		runSetupComputesOnNextFrame = true;
 		renderTargets.resyncPooledTargetSizes();
+		dhCompat.resetAmbienceDepth();
 		CameraUniforms.resetPreviousCameraPositions();
 		MatrixUniforms.resetPreviousMatrices();
 		ShaderStorageBufferHolder.ResetStats ssboResetStats = shaderStorageBufferHolder == null
@@ -859,6 +860,11 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 	}
 
 	private record CustomImageReseedStats(int cleared, int skipped) {
+	}
+
+	@Nullable
+	public AmbienceRenderTargetPool.Allocation getAmbiencePoolAllocation() {
+		return ambiencePoolAllocation;
 	}
 
 	@Nullable

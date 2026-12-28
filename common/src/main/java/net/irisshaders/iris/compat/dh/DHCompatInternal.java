@@ -15,6 +15,7 @@ import com.seibel.distanthorizons.api.objects.math.DhApiVec3f;
 import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
 import com.seibel.distanthorizons.coreapi.DependencyInjection.ApiEventInjector;
 import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.ambience.AmbienceRenderTargetPool.PostTexture;
 import net.irisshaders.iris.layer.GbufferPrograms;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.WorldRenderingPhase;
@@ -38,8 +39,8 @@ public class DHCompatInternal implements AutoCloseable {
 	private IrisDhProgram generic;
 	private IrisDhProgram shadow;
 	private IrisDhProgram genericShadow;
-	private GpuTexture depth;
-	private GpuTexture opaqueDepth;
+	private PostTexture depth;
+	private PostTexture opaqueDepth;
 	private GpuTextureView depthView;
 	private GpuTextureView opaqueDepthView;
 	private int skyLight;
@@ -127,13 +128,14 @@ public class DHCompatInternal implements AutoCloseable {
 		this.closeDepth();
 		var device = RenderSystem.getDevice();
 		int usage = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST;
-		this.depth = device.createTexture("DH depth", usage, GpuFormat.D32_FLOAT, main.width, main.height, 1, 1);
-		this.opaqueDepth = device.createTexture("DH depth / Opaque", usage, GpuFormat.D32_FLOAT, main.width, main.height, 1, 1);
-		this.depthView = device.createTextureView(this.depth);
-		this.opaqueDepthView = device.createTextureView(this.opaqueDepth);
+		var owner = this.pipeline.getAmbiencePoolAllocation();
+		this.depth = PostTexture.acquire(owner, "DH depth", main.width, main.height, GpuFormat.D32_FLOAT, usage);
+		this.opaqueDepth = PostTexture.acquire(owner, "DH depth / Opaque", main.width, main.height, GpuFormat.D32_FLOAT, usage);
+		this.depthView = device.createTextureView(this.depth.texture());
+		this.opaqueDepthView = device.createTextureView(this.opaqueDepth.texture());
 		for (var program : this.programs) {
 			if (program != this.shadow && program != this.genericShadow) {
-				program.getFramebuffer().addDepthAttachment(this.depth);
+				program.getFramebuffer().addDepthAttachment(this.depth.texture());
 			}
 		}
 		this.clearDepth();
@@ -144,7 +146,16 @@ public class DHCompatInternal implements AutoCloseable {
 			return;
 		}
 		var encoder = RenderSystem.getDevice().createCommandEncoder();
-		encoder.clearDepthTexture(this.depth, 0);
+		encoder.clearDepthTexture(this.depth.texture(), 0);
+	}
+
+	// A new profile may sample DH depth before DH draws or snapshots the opaque terrain.
+	void resetAmbienceDepth() {
+		if (this.depth == null) return;
+		this.resizeDepth();
+		var encoder = RenderSystem.getDevice().createCommandEncoder();
+		encoder.clearDepthTexture(this.depth.texture(), 0);
+		encoder.clearDepthTexture(this.opaqueDepth.texture(), 0);
 	}
 
 	public void renderTerrain(DhApiRenderParam params, EDhApiTerrainRenderPass pass, IDhApiReadOnlyList<? extends IDhApiTerrainBufferContainer> buffers) {
@@ -155,7 +166,7 @@ public class DHCompatInternal implements AutoCloseable {
 			return;
 		}
 		if (!opaque && !shadow) {
-			RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(this.depth, this.opaqueDepth, 0, 0, 0, 0, 0,
+			RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(this.depth.texture(), this.opaqueDepth.texture(), 0, 0, 0, 0, 0,
 				this.depthView.getWidth(0), this.depthView.getHeight(0));
 		}
 		ApiEventInjector.INSTANCE.fireAllEvents(DhApiBeforeRenderPassEvent.class, params);
@@ -189,7 +200,7 @@ public class DHCompatInternal implements AutoCloseable {
 			}
 		}
 		if (opaque && !shadow) {
-			RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(this.depth, this.opaqueDepth, 0, 0, 0, 0, 0,
+			RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(this.depth.texture(), this.opaqueDepth.texture(), 0, 0, 0, 0, 0,
 				this.depthView.getWidth(0), this.depthView.getHeight(0));
 		}
 	}
@@ -243,12 +254,12 @@ public class DHCompatInternal implements AutoCloseable {
 	}
 
 	private void closeDepth() {
-		if (this.depth != null) {
-			this.depthView.close();
-			this.opaqueDepthView.close();
-			this.depth.close();
-			this.opaqueDepth.close();
-		}
+		if (this.depthView != null) this.depthView.close();
+		if (this.opaqueDepthView != null) this.opaqueDepthView.close();
+		if (this.depth != null) this.depth.close();
+		if (this.opaqueDepth != null) this.opaqueDepth.close();
+		this.depthView = this.opaqueDepthView = null;
+		this.depth = this.opaqueDepth = null;
 	}
 
 	@Override
