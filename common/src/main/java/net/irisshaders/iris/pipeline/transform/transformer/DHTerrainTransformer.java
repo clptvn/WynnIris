@@ -5,23 +5,52 @@ import io.github.douira.glsl_transformer.ast.node.expression.ReferenceExpression
 import io.github.douira.glsl_transformer.ast.node.expression.binary.ArrayAccessExpression;
 import io.github.douira.glsl_transformer.ast.node.expression.binary.AssignmentExpression;
 import io.github.douira.glsl_transformer.ast.node.expression.unary.MemberAccessExpression;
+import io.github.douira.glsl_transformer.ast.node.statement.Statement;
 import io.github.douira.glsl_transformer.ast.node.type.qualifier.StorageQualifier;
 import io.github.douira.glsl_transformer.ast.query.Root;
+import io.github.douira.glsl_transformer.ast.query.match.Matcher;
 import io.github.douira.glsl_transformer.ast.print.ASTPrinter;
 import io.github.douira.glsl_transformer.ast.print.PrintType;
 import io.github.douira.glsl_transformer.ast.transform.ASTInjectionPoint;
 import io.github.douira.glsl_transformer.ast.transform.ASTParser;
+import io.github.douira.glsl_transformer.parser.ParseShape;
 import io.github.douira.glsl_transformer.util.Type;
 import net.irisshaders.iris.gl.shader.ShaderType;
 import net.irisshaders.iris.pipeline.transform.PatchShaderType;
 import net.irisshaders.iris.pipeline.transform.parameter.Parameters;
 
+import java.util.List;
 import java.util.Map;
 
 import static net.irisshaders.iris.pipeline.transform.transformer.CommonTransformer.addIfNotExists;
 
 public class DHTerrainTransformer {
+	private static final List<Matcher<Statement>> PHOTON_WATER = List.of(
+		"if (is_water == 1.0) { fragment_color = vec4(0.0); return; }",
+		"float back_depth_mc = texelFetch(depthtex0, ivec2(gl_FragCoord.xy), 0).x;",
+		"float back_depth_dh = texelFetch(dhDepthTex1, ivec2(gl_FragCoord.xy), 0).x;",
+		"bool back_is_dh_terrain = is_lod_terrain(back_depth_mc, back_depth_dh);",
+		"float dh_depth_linear = screen_to_view_space_depth(dhProjectionInverse, gl_FragCoord.z);",
+		"float mc_depth_linear = screen_to_view_space_depth(gbufferProjectionInverse, back_depth_mc);",
+		"if (mc_depth_linear < dh_depth_linear && back_depth_mc != 1.0) { discard; return; }"
+	).stream().map(s -> new Matcher<>(s, ParseShape.STATEMENT)).toList();
+
+	// Photon 1.3b and 1.4 return from the water path before their foreground-depth test.
+	private static void guardWater(TranslationUnit tree) {
+		var body = tree.getOneMainDefinitionBody().getStatements();
+		outer: for (int i = 0; i + PHOTON_WATER.size() <= body.size(); i++) {
+			for (int j = 0; j < PHOTON_WATER.size(); j++) {
+				if (!PHOTON_WATER.get(j).matches(body.get(i + j))) continue outer;
+			}
+			body.add(i + PHOTON_WATER.size() - 1, body.remove(i));
+			return;
+		}
+	}
+
 	public static void transform(ASTParser t, TranslationUnit tree, Root root, Parameters parameters) {
+		if (parameters.type == PatchShaderType.FRAGMENT && root.identifierIndex.has("dh_depth_linear")
+			&& root.identifierIndex.has("is_water")) guardWater(tree);
+
 		CommonTransformer.transform(t, tree, root, parameters, false);
 
 
