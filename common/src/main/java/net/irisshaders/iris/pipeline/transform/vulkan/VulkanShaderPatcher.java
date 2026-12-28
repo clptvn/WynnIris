@@ -33,6 +33,7 @@ import it.unimi.dsi.fastutil.ints.Int2IntMaps;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
+import net.irisshaders.iris.pipeline.transform.AmbienceConstants;
 import net.irisshaders.iris.pipeline.transform.Glsl;
 import net.irisshaders.iris.pipeline.transform.PatchShaderType;
 import net.irisshaders.iris.pipeline.transform.PatchedShader;
@@ -75,7 +76,9 @@ public class VulkanShaderPatcher {
 				key.put(stage, source);
 			}
 		});
-		return discoveryCache.computeIfAbsent(Map.copyOf(key), unused -> patch(sources, null, null, name -> true, null, true, Int2IntMaps.EMPTY_MAP));
+		var constants = AmbienceConstants.extract(key);
+		var result = discoveryCache.computeIfAbsent(Map.copyOf(key), unused -> patch(key, null, null, name -> true, null, true, Int2IntMaps.EMPTY_MAP));
+		return constants.restore(result);
 	}
 
 	public static PatchedShader patch(Map<PatchShaderType, String> sources, SamplerBindingPlan samplers,

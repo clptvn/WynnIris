@@ -253,11 +253,19 @@ public class TransformPatcher {
 			return null;
 		}
 
-		// check if this has been cached
+		var inputs = new EnumMap<PatchShaderType, String>(PatchShaderType.class);
+		inputs.put(PatchShaderType.VERTEX, vertex);
+		inputs.put(PatchShaderType.GEOMETRY, geometry);
+		inputs.put(PatchShaderType.TESS_CONTROL, tessControl);
+		inputs.put(PatchShaderType.TESS_EVAL, tessEval);
+		inputs.put(PatchShaderType.FRAGMENT, fragment);
+		var constants = AmbienceConstants.extract(inputs);
+
 		CacheKey key;
 		Map<PatchShaderType, String> result = null;
 		if (useCache) {
-			key = new CacheKey(parameters, name, vertex, geometry, tessControl, tessEval, fragment);
+			key = new CacheKey(parameters, name, inputs.get(PatchShaderType.VERTEX), inputs.get(PatchShaderType.GEOMETRY),
+				inputs.get(PatchShaderType.TESS_CONTROL), inputs.get(PatchShaderType.TESS_EVAL), inputs.get(PatchShaderType.FRAGMENT));
 			if (cache.containsKey(key)) {
 				result = cache.get(key);
 			}
@@ -266,19 +274,12 @@ public class TransformPatcher {
 		// if there is no cache result, transform the shaders
 		if (result == null) {
 			transformer.setPrintType(Iris.getIrisConfig().areDebugOptionsEnabled() ? PrintType.INDENTED : PrintType.SIMPLE);
-			EnumMap<PatchShaderType, String> inputs = new EnumMap<>(PatchShaderType.class);
-			inputs.put(PatchShaderType.VERTEX, vertex);
-			inputs.put(PatchShaderType.GEOMETRY, geometry);
-			inputs.put(PatchShaderType.TESS_CONTROL, tessControl);
-			inputs.put(PatchShaderType.TESS_EVAL, tessEval);
-			inputs.put(PatchShaderType.FRAGMENT, fragment);
-
 			result = transformInternal(name, inputs, parameters);
 			if (useCache) {
 				cache.put(key, result);
 			}
 		}
-		return result;
+		return constants.restore(result);
 	}
 
 	private static Map<PatchShaderType, String> transformCompute(String name, String compute, Parameters parameters) {
@@ -320,6 +321,7 @@ public class TransformPatcher {
 				inputs.put(stage, source);
 			}
 		});
+		var constants = AmbienceConstants.extract(inputs);
 		var pack = vulkan ? (net.irisshaders.iris.vulkan.VulkanPackResources) resources.getPackSamplers().getResources() : null;
 		var samplers = pack == null ? null : pack.assign(resources);
 		var buffers = pack == null ? Int2IntMaps.EMPTY_MAP : pack.assignStorageBuffers(resources);
@@ -329,6 +331,7 @@ public class TransformPatcher {
 			uniforms.registeredUniforms(), uniforms.plan(), vulkan);
 		var result = programCache.computeIfAbsent(key, unused -> VulkanShaderPatcher.patch(key.sources(), key.samplers(), outputs,
 			key.registered()::contains, key.uniforms(), key.vulkan(), key.buffers(), key.storageImages()));
+		result = constants.restore(result);
 		if (Iris.getIrisConfig() != null && Iris.getIrisConfig().areDebugOptionsEnabled()) {
 			ShaderPrinter.printProgram(name).addSources(result.sources()).print();
 		}

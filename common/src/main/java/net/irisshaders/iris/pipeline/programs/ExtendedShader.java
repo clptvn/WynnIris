@@ -25,6 +25,7 @@ import net.irisshaders.iris.gl.state.ShaderAttributeInputs;
 import net.irisshaders.iris.pipeline.GraphicsBackend;
 import net.irisshaders.iris.pipeline.IrisRenderPipeline;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
+import net.irisshaders.iris.pipeline.transform.AmbienceConstants;
 import net.irisshaders.iris.pipeline.transform.PatchShaderType;
 import net.irisshaders.iris.pipeline.transform.ShaderResourceLayout;
 import net.irisshaders.iris.pipeline.transform.TransformPatcher;
@@ -83,7 +84,8 @@ public class ExtendedShader implements AutoCloseable {
 				filtered.put(stage, text);
 			}
 		});
-		this.sources = WorldShaderTransformer.patchMatrices(filtered, shaderKey.isIntensity());
+		var constants = AmbienceConstants.extract(filtered);
+		this.sources = constants.restore(WorldShaderTransformer.patchMatrices(filtered, shaderKey.isIntensity()));
 
 		var layout = VulkanShaderPatcher.discover(this.sources).layout();
 
