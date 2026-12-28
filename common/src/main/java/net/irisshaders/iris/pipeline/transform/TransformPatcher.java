@@ -416,6 +416,27 @@ public class TransformPatcher {
 		Map<String, Integer> storageImages, List<Integer> outputs, int attachmentCount, Set<String> registered, UniformPlan uniforms, boolean vulkan) {
 	}
 
+	private static final Pattern DISABLED_OPTION = Pattern.compile("//[/ \\t]*#define[ \\t]+[A-Za-z_]\\w*[ \\t]*");
+
+	// JCPP leaves padding and commented option toggles behind. Keep line numbers and the original
+	// compiler input, but let the existing transform cache ignore these empty-line differences.
+	private static String cacheSource(String source) {
+		if (source == null || source.indexOf('\\') >= 0) return source;
+		StringBuilder key = null;
+		Matcher disabled = DISABLED_OPTION.matcher(source);
+		int copied = 0;
+		for (int start = 0, end; (end = source.indexOf('\n', start)) >= 0; start = end + 1) {
+			if (start == end) continue;
+			int first = start;
+			while (first < end && (source.charAt(first) == ' ' || source.charAt(first) == '\t')) first++;
+			if (first != end && (source.charAt(first) != '/' || !disabled.region(first, end).matches())) continue;
+			if (key == null) key = new StringBuilder(source.length());
+			key.append(source, copied, start);
+			copied = end;
+		}
+		return key == null ? source : key.append(source, copied, source.length()).toString();
+	}
+
 	private static class CacheKey {
 		final boolean zZeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
 		final boolean shadow;
@@ -431,11 +452,11 @@ public class TransformPatcher {
 			String fragment) {
 			this.parameters = parameters;
 			this.shadow = CommonTransformer.isShadowPass(parameters, name);
-			this.vertex = vertex;
-			this.geometry = geometry;
-			this.tessControl = tessControl;
-			this.tessEval = tessEval;
-			this.fragment = fragment;
+			this.vertex = cacheSource(vertex);
+			this.geometry = cacheSource(geometry);
+			this.tessControl = cacheSource(tessControl);
+			this.tessEval = cacheSource(tessEval);
+			this.fragment = cacheSource(fragment);
 			this.compute = null;
 		}
 
@@ -447,7 +468,7 @@ public class TransformPatcher {
 			this.tessControl = null;
 			this.tessEval = null;
 			this.fragment = null;
-			this.compute = compute;
+			this.compute = cacheSource(compute);
 		}
 
 		@Override
