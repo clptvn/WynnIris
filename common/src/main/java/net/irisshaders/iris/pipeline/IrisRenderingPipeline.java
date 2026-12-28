@@ -683,8 +683,8 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 						program.prepare();
 					}
 				}
-				this.loadedShaders.forEach(ExtendedShader::prepare);
-				IrisPipelines.preparePrograms(this, this.shaderMap);
+				boolean compositeFirst = this.ambiencePool != null && GraphicsBackend.isVulkan();
+				if (!compositeFirst) this.prepareWorldPrograms();
 				this.beginRenderer.prepare();
 				this.prepareRenderer.prepare();
 				this.deferredRenderer.prepare();
@@ -698,6 +698,7 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				this.wynncraftSkyboxRenderer.prepare(this.getWynncraftSceneColor(), main.getColorTextureView());
 				this.wynncraftTransitionRenderer.prepare(main.getColorTextureView());
 				this.dhCompat.prepare();
+				if (compositeFirst) this.prepareWorldPrograms();
 				this.preparePipelines();
 				Iris.getRenderBackend().finishCompilation();
 			}
@@ -1264,6 +1265,11 @@ public class IrisRenderingPipeline implements WorldRenderingPipeline, ShaderRend
 				PBRTextureManager.notifyPBRTexturesChanged();
 			}
 		}
+	}
+
+	private void prepareWorldPrograms() {
+		this.loadedShaders.forEach(ExtendedShader::prepare);
+		IrisPipelines.preparePrograms(this, this.shaderMap);
 	}
 
 	private void preparePipelines() {
