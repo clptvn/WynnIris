@@ -8,13 +8,22 @@ public class ConstDirectiveParser {
 	public static List<ConstDirective> findDirectives(String source) {
 		List<ConstDirective> directives = new ArrayList<>();
 
-		// Match any valid newline sequence
-		// https://stackoverflow.com/a/31060125
-		for (String line : source.split("\\R")) {
-			findDirectiveInLine(line).ifPresent(directives::add);
+		// Preprocessing can leave thousands of blank lines. Only materialize lines that could contain a directive.
+		for (int at = source.indexOf("const"); at >= 0;) {
+			int start = at;
+			int end = at + 5;
+			while (start > 0 && !isLineBreak(source.charAt(start - 1))) start--;
+			while (end < source.length() && !isLineBreak(source.charAt(end))) end++;
+			findDirectiveInLine(source.substring(start, end)).ifPresent(directives::add);
+			at = source.indexOf("const", end);
 		}
 
 		return directives;
+	}
+
+	// The same separators as Pattern's \R. CR and LF never occur inside a directive.
+	private static boolean isLineBreak(char c) {
+		return (c >= '\n' && c <= '\r') || c == 0x85 || c == 0x2028 || c == 0x2029;
 	}
 
 	public static Optional<ConstDirective> findDirectiveInLine(String line) {
